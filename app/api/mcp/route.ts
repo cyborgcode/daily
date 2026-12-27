@@ -1,9 +1,10 @@
 import { withMcpAuth } from 'mcp-handler';
 import { env } from '../../../lib/env';
 import { handler } from '../../../lib/mcp';
-import { bearer, verify } from '../../../lib/token';
+import { access } from '../../../lib/oauth';
 
 export const maxDuration = 60;
+const bearer = (req: Request) => /^Bearer ([^\s]+)$/i.exec(req.headers.get('authorization') ?? '')?.[1];
 const METADATA = '/.well-known/oauth-protected-resource/api/mcp';
 
 async function serve(req: Request) {
@@ -18,8 +19,8 @@ async function serve(req: Request) {
     handler,
     async (_req, token) => {
       if (!token) return undefined;
-      const who = await verify(token, 'client').catch(() => null);
-      return who ? { token, clientId: who.client!, scopes: [], expiresAt: who.expiresAt } : undefined;
+      const who = await access.open(token);
+      return who ? { token, clientId: String(who.client), scopes: [], expiresAt: who.exp } : undefined;
     },
     { required: true, resourceMetadataPath: METADATA, resourceUrl: env.appUrl },
   )(req);

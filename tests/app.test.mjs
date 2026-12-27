@@ -1,13 +1,13 @@
-// Needs the local stack, the app on port 3000 and the two test users, see README.
+// Needs the local stack, the app on port 3000 and the local settings, see README.
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { createClient } from '@supabase/supabase-js';
 import { SignJWT } from 'jose';
-import { admin, APP, enter, finger, get, launch, local, middle, phone, prepare, reset, session, settings, stranger, today, until, users } from './helpers.mjs';
+import { admin, APP, enter, finger, get, launch, local, middle, phone, prepare, reset, settings, today, until, withKey } from './helpers.mjs';
 
 let browser, sb;
-before(async () => { prepare(); browser = await launch(); sb = await session('owner@example.com'); });
+before(async () => { prepare(); browser = await launch(); sb = withKey(settings.DATA_KEY); });
 after(() => browser?.close());
 
 for (const scheme of ['light', 'dark']) test(`every gesture, ${scheme}`, async t => {
@@ -152,46 +152,25 @@ test('a new version is used at the next open', async t => {
   await until(() => page.evaluate(async () => !(await caches.match('/_next/static/old.js')) && !(await (await caches.match('/')).text()).includes('old</h1>')));
 });
 
-test('a second user reads and writes nothing', async t => {
+test('nobody else reads or writes', async t => {
   await reset(sb);
-  // The right password of the owner opens nothing either
-  const { owner } = await users();
-  const password = crypto.randomUUID();
-  await admin.auth.admin.updateUserById(owner, { password });
-  const typed = stranger();
-  const { data: { session: s } } = await typed.auth.signInWithPassword({ email: 'owner@example.com', password });
-  assert.ok(s, 'the sign-in server takes it');
-  assert.equal((await typed.from('docs').select()).data.length, 0);
-  assert.ok((await typed.from('docs').insert({ collection: 'bricks', id: 'pw', data: {} })).error);
-  await typed.auth.refreshSession();
-  assert.equal((await typed.from('docs').select()).data.length, 0, 'also after a refresh');
-  sb = await session('owner@example.com'); // the new password ended the old session
-
-  const other = await session('other@example.com');
-  assert.deepEqual((await other.from('docs').select('*')).data, []);
-  const { data: { user } } = await sb.auth.getUser();
-  assert.ok((await other.from('docs').insert({ user_id: user.id, collection: 'bricks', id: 'x', data: {} })).error);
-  await other.from('docs').update({ data: {} }).eq('id', 'b1');
-  await other.from('docs').delete().eq('id', 'b1');
-  assert.equal((await get(sb, 'bricks', 'b1')).data.title, 'Read chapter 4');
-  for (const headers of [{}, { 'x-daily-key': '' }, { 'x-daily-key': 'x'.repeat(64) }]) {
-    const anon = createClient(local.API_URL, local.PUBLISHABLE_KEY, { auth: { persistSession: false }, global: { headers } });
-    assert.deepEqual((await anon.from('docs').select('*')).data, [], 'the public key alone reads nothing');
-    assert.ok((await anon.from('docs').insert({ collection: 'bricks', id: 'x', data: {} })).error);
-    assert.ok((await anon.from('docs').insert({ user_id: user.id, collection: 'bricks', id: 'x', data: {} })).error);
-    assert.deepEqual((await anon.from('docs').delete().eq('id', 'b1').select()).data, []);
-    assert.deepEqual((await anon.rpc('docs_state')).data, {});
-    assert.ok((await anon.rpc('password_try', { from_address: 'x' })).error);
-    assert.ok((await anon.rpc('import_all', { docs: [] })).error);
-    assert.ok((await anon.schema('private').from('access').select()).error);
+  // an account at Supabase, which anyone may make there
+  const email = `${crypto.randomUUID()}@example.com`, password = crypto.randomUUID();
+  const { data: { user } } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+  t.after(() => admin.auth.admin.deleteUser(user.id));
+  const account = createClient(local.API_URL, local.PUBLISHABLE_KEY, { auth: { persistSession: false } });
+  await account.auth.signInWithPassword({ email, password });
+  assert.ok((await account.auth.getSession()).data.session);
+  for (const [why, x] of Object.entries({ 'no key': withKey(), 'an empty key': withKey(''), 'a wrong key': withKey('x'.repeat(64)), account })) {
+    assert.ok(!(await x.from('docs').select('*')).data?.length, why);
+    assert.ok((await x.from('docs').insert({ collection: 'bricks', id: 'x', data: {} })).error, why);
+    assert.ok((await x.from('docs').insert({ user_id: user.id, collection: 'bricks', id: 'x', data: {} })).error, why);
+    assert.ok(!(await x.from('docs').delete().eq('id', 'b1').select()).data?.length, why);
+    assert.ok(!Object.keys((await x.rpc('docs_state')).data ?? {}).length, why);
+    for (const [f, args] of [['password_try', { from_address: 'x' }], ['import_all', { docs: [] }], ['write_docs', { ops: [] }], ['connection_start', { code: user.id }], ['connection_refresh', { connection: user.id, token: user.id }]]) assert.ok((await x.rpc(f, args)).error, why + ' ' + f);
+    assert.ok((await x.schema('private').from('access').select()).error, why);
   }
   assert.equal((await get(sb, 'bricks', 'b1')).data.title, 'Read chapter 4');
-  // an account that someone makes for themselves stores nothing
-  const mine = (await other.auth.getUser()).data.user.id;
-  assert.ok((await other.from('docs').insert({ user_id: mine, collection: 'bricks', id: 'x', data: {} })).error);
-  const anon = stranger();
-  assert.ok((await anon.auth.signUp({ email: 'third@example.com', password: 'long-enough-1' })).error, 'no sign-ups');
-  assert.ok((await anon.auth.signInWithOtp({ email: 'third@example.com' })).error, 'no sign-ups by code');
 });
 
 test('only the password opens the app', async t => {

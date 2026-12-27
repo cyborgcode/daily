@@ -5,7 +5,7 @@ A private day planner that installs on the phone, with its own MCP server. One p
 - `/` the page: Blocks and Today list
 - `/api/mcp` the MCP server (Streamable HTTP, OAuth)
 - `/signin` one password
-- `/oauth/consent` the page that lets a client in, after a code by email
+- `/oauth/consent` the page that lets a client in, with the same password
 
 ## How it fits together
 
@@ -15,39 +15,26 @@ A private day planner that installs on the phone, with its own MCP server. One p
 | `lib/rules.js` | The pure rules (what is left today, deadlines, sections). The page and `get_today_list` share them |
 | `lib/db.ts` | The small document store that the page calls, on top of `/api/docs` |
 | `lib/session.ts`, `app/api/session`, `app/api/docs` | The password, the signed cookie, and the documents for whoever has it |
-| `lib/mcp.ts`, `lib/schemas.ts`, `lib/token.ts` | The MCP tools, their schemas, and the check of each token |
+| `lib/mcp.ts`, `lib/schemas.ts` | The MCP tools and their schemas |
+| `lib/oauth.ts`, `app/api/oauth`, `app/api/consent` | The small OAuth 2.1 server for clients: PKCE, codes that work once, refresh tokens that change |
 | `supabase/migrations` | The table, row level security, `write_docs`, `import_all`, and what a connected client may never write |
 | `public/sw.js` | Opens the app offline. Pages come from the network first |
 
-The rules for connected clients are a trigger in the database, so they also hold for a client that goes past `/api/mcp`.
+The MCP route reaches the database with a key of its own, made from `DATA_KEY`. The rules for clients are a trigger in the database, and it applies them to whatever comes with that key.
 
 ## Set-up
 
-1. **Supabase**: apply `supabase/migrations`, then let the app's server in with the sha256 of `DATA_KEY`:
-   ```sql
-   update private.access set server_key = '<sha256 of DATA_KEY, in hex>';
+1. **Supabase**: apply `supabase/migrations`, then let in the app's server and the MCP route. This prints the SQL:
+   ```sh
+   DATA_KEY=... node scripts/keys.mjs
    ```
-2. **Vercel**: set the variables of `.env.example`, all but `OWNER_USER_ID`. Deployment protection covers previews only.
+2. **Vercel**: set the variables of `.env.example`. Deployment protection covers previews only.
 
-To change the password, change `DAILY_PASSWORD` in Vercel and deploy again. That signs every device out. After ten tries from one address, sign-in waits 15 minutes.
+To change the password, change `DAILY_PASSWORD` in Vercel and deploy again. That signs out every device and every connected client. After ten tries from one address, sign-in waits 15 minutes.
 
-### The MCP server
+## Connect a client
 
-It stays closed until its own sign-in, through Supabase, is set up. In the dashboard, under Authentication:
-- Sign In / Providers: turn off "Allow new users to sign up". Email stays on.
-- Users: add the one user, confirmed, with a long random password. Sessions made with that password open nothing.
-- URL Configuration: the Site URL is the app's URL.
-- Emails: put `supabase/templates/code.html` in the "Magic link or OTP" template.
-- OAuth Server: on, authorization path `/oauth/consent`, dynamic registration on.
-- JWT signing keys: the current key must be ES256 (or RS256), not the old shared secret.
-
-Then make that user the owner of the documents, here and in `OWNER_USER_ID`:
-```sql
-update public.docs set user_id = '<user id>';
-update private.access set owner = '<user id>';
-```
-
-The built-in mail service sends a few emails an hour, and only to members of the Supabase organization.
+Give it the MCP URL. It opens a page in the browser: type the password and press Allow. Only `https://claude.ai/api/mcp/auth_callback` and `/callback` on this computer, on any port, are ever let in.
 
 ## Work on it
 
@@ -55,13 +42,12 @@ Needs Docker and Node 20.9 or later.
 
 ```sh
 npm install
-echo '[]' > supabase/signing_keys.json && npx supabase gen signing-key --algorithm ES256
 npx supabase start
 npm run build && npm start
 npm test
 ```
 
-The tests use the local stack, with the users `owner@example.com` and `other@example.com`, and `OWNER_USER_ID` in `.env.local` set to the first. `DAILY_PASSWORD` and `DATA_KEY` can be anything there. They empty that local database.
+The tests use the local stack and empty its database. `.env.local` needs the local URL and publishable key, `APP_URL=http://localhost:3000`, and any `DAILY_PASSWORD` and `DATA_KEY`.
 
 `npm run icons` makes the icons again from `logo/`.
 

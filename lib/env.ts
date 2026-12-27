@@ -12,8 +12,6 @@ export const env = {
     return p;
   },
   get dataKey() { return need('DATA_KEY', process.env.DATA_KEY); },
-  get owner() { return need('OWNER_USER_ID', process.env.OWNER_USER_ID); },
   get appUrl() { return need('APP_URL', process.env.APP_URL); },
-  get issuer() { return this.supabaseUrl + '/auth/v1'; },
   get mcpUrl() { return this.appUrl + '/api/mcp'; },
 };

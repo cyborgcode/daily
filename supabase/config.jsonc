@@ -1,6 +1,6 @@
 {
   "$schema": "https://supabase.com/schemas/config/v1.json",
-  // Local stack. The hosted project uses the same auth settings, see README.
+  // Local stack
   "project_id": "daily",
   "api": {
     "enabled": true,
@@ -10,38 +10,11 @@
     "max_rows": 1000
   },
   "db": { "port": 54322, "shadow_port": 54320, "major_version": 17 },
-  "realtime": { "enabled": true },
+  "realtime": { "enabled": false },
   "studio": { "enabled": false },
   "storage": { "enabled": false },
   "edge_runtime": { "enabled": false },
   "analytics": { "enabled": false },
-  "auth": {
-    "enabled": true,
-    "site_url": "http://localhost:3000",
-    "additional_redirect_urls": [],
-    "jwt_expiry": 3600,
-    "signing_keys_path": "./signing_keys.json",
-    "enable_refresh_token_rotation": true,
-    "refresh_token_reuse_interval": 10,
-    "enable_signup": false,
-    "enable_anonymous_sign_ins": false,
-    "email": {
-      "enabled": true,
-      "enable_confirmations": true,
-      "max_frequency": "1s",
-      "otp_length": 6,
-      "otp_expiry": 600,
-      "template": {
-        "magic_link": {
-          "subject": "{{ .Token }} is your Daily code",
-          "content_path": "./supabase/templates/code.html"
-        }
-      }
-    },
-    "oauth_server": {
-      "enabled": true,
-      "authorization_url_path": "/oauth/consent",
-      "allow_dynamic_registration": true
-    }
-  }
+  // Nobody signs in here: Daily checks the password itself, and accounts can't read the documents.
+  "auth": { "enabled": true, "site_url": "http://localhost:3000", "enable_signup": false }
 }

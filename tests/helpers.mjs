@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
 import { chromium, devices } from 'playwright';
@@ -7,13 +7,13 @@ import { chromium, devices } from 'playwright';
 export const APP = 'http://localhost:3000';
 export const local = JSON.parse(execFileSync('npx', ['supabase', 'status', '-o', 'json'], { stdio: ['ignore', 'pipe', 'ignore'] }).toString().match(/\{[^]*\}/)[0]);
 export const settings = Object.fromEntries(readFileSync('.env.local', 'utf8').split('\n').filter(l => /^\w+=/.test(l)).map(l => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
-// The owner and the key of the app's server, as the set-up in README does it. Forgets earlier tries of the password.
-export function prepare() {
-  const key = createHash('sha256').update(settings.DATA_KEY).digest('hex');
-  execFileSync('docker', ['exec', 'supabase_db_daily', 'psql', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', `update private.access set owner = '${settings.OWNER_USER_ID}', server_key = '${key}'; delete from private.tries`]);
-}
+// The keys of the app's server, as the set-up in README does it. Forgets earlier tries of the password.
+const sha = s => createHash('sha256').update(s).digest('hex');
+export const clientKey = createHmac('sha256', settings.DATA_KEY).update('client').digest('hex');
+export const sql = q => execFileSync('docker', ['exec', 'supabase_db_daily', 'psql', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1', '-Atc', q]).toString().trim();
+export const prepare = () => sql(`update private.access set owner = default, server_key = '${sha(settings.DATA_KEY)}', client_key = '${sha(clientKey)}'; delete from private.tries; delete from public.docs`);
 export const admin = createClient(local.API_URL, local.SECRET_KEY, { auth: { persistSession: false } });
-export const stranger = () => createClient(local.API_URL, local.PUBLISHABLE_KEY, { auth: { persistSession: false } });
+export const withKey = key => createClient(local.API_URL, local.PUBLISHABLE_KEY, { auth: { persistSession: false }, global: { headers: key === undefined ? {} : { 'x-daily-key': key } } });
 
 const iso = d => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Africa/Tunis' }).format(d);
 export const today = iso(new Date());
@@ -34,52 +34,23 @@ export const sample = () => [
   ['today', 'info', { calendar: today, finals: plus(40), copied: today }],
 ].map(([collection, id, data]) => ({ collection, id, data }));
 
-export async function users() {
-  const { data } = await admin.auth.admin.listUsers();
-  return Object.fromEntries(data.users.map(u => [u.email.split('@')[0], u.id]));
-}
-// The tests write as the owner, through row level security.
 export async function reset(sb, docs = sample()) {
-  const { data: { user } } = await sb.auth.getUser();
-  await sb.from('docs').delete().eq('user_id', user.id).throwOnError();
-  if (docs.length) await sb.from('docs').insert(docs.map(d => ({ ...d, user_id: user.id }))).throwOnError();
+  await sb.from('docs').delete().neq('id', '').throwOnError();
+  if (docs.length) await sb.from('docs').insert(docs).throwOnError();
 }
 export async function get(sb, collection, id) {
   const { data } = await sb.from('docs').select('data,version').match({ collection, id }).maybeSingle().throwOnError();
   return data;
-}
-export async function session(email) {
-  const { data } = await admin.auth.admin.generateLink({ type: 'magiclink', email });
-  const sb = stranger();
-  const { error } = await sb.auth.verifyOtp({ email, token: data.properties.email_otp, type: 'email' });
-  if (error) throw error;
-  return sb;
-}
-export async function mailed(email, after) {
-  for (let i = 0; i < 50; i++) {
-    const { messages } = await (await fetch(local.MAILPIT_URL + '/api/v1/messages')).json();
-    const m = messages.find(m => m.To[0].Address === email && new Date(m.Created) >= after);
-    if (m) return m;
-    await new Promise(r => setTimeout(r, 200));
-  }
-  throw new Error('no mail');
 }
 export async function enter(page, password = settings.DAILY_PASSWORD) {
   await page.waitForURL('**/signin');
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
 }
-// On the page that lets a client in: the code from the email
-export async function signIn(page, email = 'owner@example.com') {
-  await page.waitForURL('**/oauth/consent**');
-  await page.waitForTimeout(1100); // one mail a second for a user, and session() just used one
-  const after = new Date(Date.now() - 1000);
-  await page.getByLabel('Email').fill(email);
-  await page.getByRole('button', { name: 'Send me a code' }).click();
-  await page.getByLabel('Code').waitFor();
-  const mail = await mailed(email, after);
-  await page.getByLabel('Code').fill(mail.Subject.match(/\d{6}/)[0]);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+// On the page that lets a client in
+export async function allow(page, password = settings.DAILY_PASSWORD) {
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Allow' }).click();
 }
 export const launch = () => chromium.launch();
 export async function phone(browser, colorScheme = 'light', more = {}) {

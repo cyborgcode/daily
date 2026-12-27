@@ -1,7 +1,7 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { createMcpHandler } from 'mcp-handler';
 import { z } from 'zod';
-import { env } from './env';
+import { database } from './session';
 import * as r from './rules.js';
 import { brickMins, collection, color, date, docId, problem, section, title, type Collection } from './schemas';
 
@@ -21,11 +21,8 @@ export function tunis(now = new Date()) {
 
 class Refused extends Error {}
 
-// Always with the caller's own token, so row level security decides.
-function open(token: string | undefined) {
-  if (!token) throw new Refused('Not signed in');
-  return createClient(env.supabaseUrl, env.supabaseKey, { accessToken: async () => token });
-}
+// With the key for clients, so the rules in the database hold.
+const open = () => database('client');
 function check<T>({ data, error }: { data: T; error: { message: string; code?: string } | null }): NonNullable<T> {
   if (error) {
     if (error.code === 'P0001') throw new Refused(error.message); // our own rules, already in plain words
@@ -72,8 +69,8 @@ export const handler = createMcpHandler(
       description: 'The placed blocks and the fixed calendar events of one day, in order of time. `start` is minutes after midnight, `mins` the length.',
       inputSchema: z.strictObject({ date }),
       annotations: readOnly,
-    }, ({ date }, ctx) => answer(async () => {
-      const sb = open(ctx.http?.authInfo?.token);
+    }, ({ date }) => answer(async () => {
+      const sb = open();
       const [placed, fixed] = await Promise.all([read(sb, 'placed', { on: date }), read(sb, 'fixed', { on: date })]);
       const sort = (rows: Row[]) => rows.sort((a, b) => r.num(a.data.start, r.A) - r.num(b.data.start, r.A)).map(show);
       return { value: { date, placed: sort(placed), fixed: sort(fixed) } };
@@ -84,8 +81,8 @@ export const handler = createMcpHandler(
       description: 'What the "Today list" tab shows now: deadlines (soonest first), today\'s calendar, what is left today by section, and the courses with time left and their open files. Worked out with the same rules as the page, for today in Africa/Tunis. Each entry names its document (collection, id, version).',
       inputSchema: z.strictObject({}),
       annotations: readOnly,
-    }, (_args, ctx) => answer(async () => {
-      const sb = open(ctx.http?.authInfo?.token);
+    }, () => answer(async () => {
+      const sb = open();
       const now = tunis();
       const names: Collection[] = ['bricks', 'courses', 'rows', 'deadlines', 'today'];
       const got = await Promise.all([...names.map(c => read(sb, c)), read(sb, 'placed', { from: now.date }), read(sb, 'fixed', { on: now.date })]);
@@ -128,8 +125,8 @@ export const handler = createMcpHandler(
       description: 'Raw documents of one collection, in order of id, with their version. `where_date_from` keeps those whose `date` is that day or later. When there are more, `next_cursor` is set: pass it as `cursor`.',
       inputSchema: z.strictObject({ collection, where_date_from: date.optional(), cursor: docId.optional(), limit: z.int().min(1).max(PAGE).default(200) }),
       annotations: readOnly,
-    }, ({ collection, where_date_from, cursor, limit }, ctx) => answer(async () => {
-      let q = open(ctx.http?.authInfo?.token).from('docs').select(COLS).eq('collection', collection);
+    }, ({ collection, where_date_from, cursor, limit }) => answer(async () => {
+      let q = open().from('docs').select(COLS).eq('collection', collection);
       if (where_date_from) q = q.gte('data->>date', where_date_from);
       if (cursor) q = q.gt('id', cursor);
       const rows = check(await q.order('id').limit(limit)) as Row[];
@@ -141,8 +138,8 @@ export const handler = createMcpHandler(
       description: 'One raw document with its version. `doc` is null when it does not exist.',
       inputSchema: z.strictObject({ collection, id: docId }),
       annotations: readOnly,
-    }, ({ collection, id }, ctx) => answer(async () => {
-      const rows = check(await open(ctx.http?.authInfo?.token).from('docs').select(COLS).eq('collection', collection).eq('id', id)) as Row[];
+    }, ({ collection, id }) => answer(async () => {
+      const rows = check(await open().from('docs').select(COLS).eq('collection', collection).eq('id', id)) as Row[];
       return { value: { collection, id, doc: rows[0] ? show(rows[0]) : null } };
     }));
 
@@ -160,13 +157,13 @@ export const handler = createMcpHandler(
       ].join('\n'),
       inputSchema: z.strictObject({ ops: z.array(op).min(1).max(50) }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
-    }, ({ ops }, ctx) => answer(async () => {
+    }, ({ ops }) => answer(async () => {
       const wrong = ops.flatMap((o, i) => {
         const p = o.op === 'delete' ? null : problem(o.op, o.collection, o.data);
         return p ? [`ops[${i}] ${o.collection}/${o.id}: ${p}`] : [];
       });
       if (wrong.length) throw new Refused('Nothing was changed. ' + wrong.join('\n'));
-      const value = check(await open(ctx.http?.authInfo?.token).rpc('write_docs', { ops }));
+      const value = check(await open().rpc('write_docs', { ops }));
       return { value, failed: !value.ok };
     }));
 
@@ -179,10 +176,10 @@ export const handler = createMcpHandler(
         color: color.default('green'),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-    }, ({ title, section, mins, due, once, color }, ctx) => answer(async () => {
+    }, ({ title, section, mins, due, once, color }) => answer(async () => {
       const id = 'b' + Date.now().toString(36) + crypto.randomUUID().slice(0, 4);
       const data = { title, section, mins, color, once, order: 50, by: 'channel', createdAt: new Date().toISOString(), ...(due && { due }) };
-      const value = check(await open(ctx.http?.authInfo?.token).rpc('write_docs', { ops: [{ op: 'set', collection: 'bricks', id, data }] }));
+      const value = check(await open().rpc('write_docs', { ops: [{ op: 'set', collection: 'bricks', id, data }] }));
       return { value: value.ok ? { ok: true, collection: 'bricks', id, version: value.results[0].version, data } : value, failed: !value.ok };
     }));
 
@@ -191,7 +188,7 @@ export const handler = createMcpHandler(
       description: 'Moves the data of the old page over. Works only while the database is empty, so send every document of every collection in this one call (it may include `placed`). All or nothing.',
       inputSchema: z.strictObject({ docs: z.array(z.strictObject({ collection, id: docId, data: z.record(z.string(), z.unknown()) })).min(1).max(10000) }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-    }, ({ docs }, ctx) => answer(async () => ({ value: check(await open(ctx.http?.authInfo?.token).rpc('import_all', { docs })) })));
+    }, ({ docs }) => answer(async () => ({ value: check(await open().rpc('import_all', { docs })) })));
   },
   {
     serverInfo: { name: 'Daily', version: '1.0.0' },

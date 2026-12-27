@@ -1,6 +1,5 @@
 import type { NextConfig } from 'next';
 
-const supabase = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? 'http://127.0.0.1:54321');
 const dev = process.env.NODE_ENV === 'development';
 const csp = [
   "default-src 'self'",
@@ -8,7 +7,7 @@ const csp = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
   "font-src 'self'",
-  `connect-src 'self' ${supabase.origin} ${supabase.origin.replace(/^http/, 'ws')}`,
+  "connect-src 'self'",
   "base-uri 'none'",
   "object-src 'none'",
   "form-action 'self'",
