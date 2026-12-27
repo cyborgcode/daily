@@ -43,8 +43,8 @@ header p{color:var(--soft);font-size:15px}
 #slot b{background:var(--pick);color:var(--onpick);border-radius:5px;padding:3px 7px;font-size:15px;font-weight:600;margin-left:auto}
 #slot.line{height:0;border-width:3px 0 0;border-radius:0;overflow:visible}#slot.no{border-color:var(--err)}#slot.no b{background:var(--err)}
 .grow{position:absolute;right:2px;width:52px;height:32px;min-height:0;padding:0;z-index:1200;display:grid;place-items:center;touch-action:none;cursor:ns-resize;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
-.grow i{display:grid;place-items:center;width:36px;height:18px;border-radius:9px;background:var(--d);box-shadow:0 0 0 1.5px var(--c)}
-.grow svg{width:18px;height:11px;fill:none;stroke:#1f2426;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.grow i{display:grid;place-items:center;width:38px;height:20px;border-radius:10px;background:var(--d);box-shadow:0 0 0 1.5px var(--c)}
+.grow svg{width:18px;height:16px;fill:none;stroke:#1f2426;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 #cut{display:grid;place-items:center;touch-action:none;cursor:grab;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}#cut[aria-pressed=true]{background:var(--pick);color:var(--onpick)}
 #cut svg{width:34px;height:34px;display:block}
 #snip{position:fixed;z-index:9;width:64px;height:64px;margin:-32px 0 0 -32px;filter:drop-shadow(0 5px 6px #0006);pointer-events:none}

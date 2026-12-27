@@ -207,7 +207,7 @@ for (const scheme of ['light', 'dark']) test(`scissors and longer blocks, ${sche
   await page.waitForTimeout(300);
   assert.equal(JSON.stringify(await docs('placed')), before);
 
-  // the handle: pull it down for more time, up to what comes next, or tap it for 15 minutes
+  // the handle: pull it down for more time, up to what comes next, or tap it for 15 more minutes
   const grip = id => page.locator('#g-' + id);
   await show(660); // clear of the message at the bottom
   let g = await middle(grip('p-one'));
@@ -221,9 +221,23 @@ for (const scheme of ['light', 'dark']) test(`scissors and longer blocks, ${sche
   await grip('p-one').tap();
   await page.locator('#toast', { hasText: 'Reading comes right after it' }).waitFor();
   g = await middle(grip('p-one'));
-  await hand.drag(g, { x: g.x, y: g.y - 60 }, 0);
-  assert.deepEqual(shape(await pieces('Essay')), [[600, 120]], 'never shorter');
+  // and up for less
+  await send('touchStart', g);
+  for (let i = 1; i <= 8; i++) await send('touchMove', { x: g.x, y: g.y - 45 * 1.6 * i / 8 });
+  await page.locator('#slot', { hasText: '11:15 AM' }).waitFor();
   await page.screenshot({ path: `test-results/blocks-${scheme}.png` });
+  await send('touchEnd');
+  await page.waitForTimeout(400);
+  await idle();
+  assert.deepEqual(shape(await pieces('Essay')), [[600, 75]]);
+  g = await middle(grip('p-one'));
+  await hand.drag(g, { x: g.x, y: g.y - 150 }, 0);
+  await idle();
+  assert.deepEqual(shape(await pieces('Essay')), [[600, 15]], 'never under 15 minutes');
+  await page.locator('#undo').tap();
+  await page.locator('#undo').tap();
+  await idle();
+  assert.deepEqual(shape(await pieces('Essay')), [[600, 120]]);
   await show(900);
   await page.waitForTimeout(400);
   await grip('p-low').tap();

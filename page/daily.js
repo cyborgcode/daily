@@ -63,9 +63,9 @@ function cut(p,m){ // both pieces stay in the day. A task that is used once beco
   ...(two?[['bricks/'+p.brick,{...b,mins:a}],['bricks/'+nb,{...b,mins:z}]]:[])],p.title+' is cut at '+clock(c))}
 const after=p=>[...onDay('fixed',day),...onDay('placed',day)].filter(x=>x.id!==p.id&&x.start>=p.start+p.mins).sort((a,b)=>a.start-b.start)[0];
 const most=p=>Math.max(p.start+p.mins,Math.min(after(p)?.start??Z,Z,p.start+480)); // the latest it can end
-function extend(p,to){const n=after(p),end=p.start+p.mins;
- if(most(p)===end){draw();return toast(n?.start===end?n.title+' comes right after it':'It can’t get longer')}
- to=Math.min(to,most(p));if(to<=end)return draw();
+function resize(p,to){const n=after(p),end=p.start+p.mins;
+ if(to>end&&most(p)===end){draw();return toast(n?.start===end?n.title+' comes right after it':'It can’t get longer')}
+ to=Math.max(Math.min(to,most(p)),Math.min(end,p.start+15));if(to===end)return draw();
  commit([['placed/'+p.id,{...clean(p),mins:to-p.start,at:new Date().toISOString()}]],p.title+' now ends at '+clock(to))}
 function tick(p){const now=today(),b=all('bricks')[p.brick],r=b?.row&&all('rows')[b.row],at=new Date().toISOString();
  if(r)return tickPart(p,b.row,r,now,at);
@@ -105,7 +105,7 @@ function draw(){
   return `<button id="d${i}" data-day="${d}" class="${d===now?'today':''}" ${d===day?'aria-current="date"':''} aria-label="${fmt(d,{weekday:'long',day:'numeric',month:'long'})}, ${n.length} blocks">${fmt(d,{weekday:'short'})}<b>${at(d).getDate()}</b><i>${n.slice(0,4).map(p=>`<s class="${COL[p.color]||'y'}"></s>`).join('')}</i></button>`}).join('')+`<button class="nav" id="next" data-day="${plus(day,7)}" aria-label="Week after">›</button>`;
  $('lane').innerHTML=fx.map(x=>{const s=Math.max(A,x.start);return `<div class="fixed" style="${box({start:s,mins:x.start+x.mins-s})}"><b>${esc(x.title)}</b>${x.mins>=30?`<small>${clock(x.start)} to ${clock(x.start+x.mins)}</small>`:''}</div>`}).join('')
  +pl.map((p,i)=>`<button class="brick ${COL[p.color]||'y'}${p.done?' done':''}${p.mins<30?' low':''}" id="p-${esc(p.id)}" data-placed="${esc(p.id)}" style="${box(p)};z-index:${1000-i}" aria-label="${esc(p.title)}, ${clock(p.start)} to ${clock(p.start+p.mins)}${p.done?', done':''}">${inner(p.title,p.mins>=30?`${clock(p.start)} to ${clock(p.start+p.mins)}`:'')}</button>`).join('')
- +pl.filter(p=>!p.done).map(p=>`<button class="grow ${COL[p.color]||'y'}" id="g-${esc(p.id)}" data-grow="${esc(p.id)}" style="top:${(p.start+p.mins-A)*PX-23}px" aria-label="Extend ${esc(p.title)}"><i><svg viewBox="0 0 20 12" aria-hidden="true"><path d="M5 3.5 10 8.5 15 3.5"/></svg></i></button>`).join('')
+ +pl.filter(p=>!p.done).map(p=>`<button class="grow ${COL[p.color]||'y'}" id="g-${esc(p.id)}" data-grow="${esc(p.id)}" style="top:${(p.start+p.mins-A)*PX-23}px" aria-label="15 minutes longer: ${esc(p.title)}. Drag to change its length"><i><svg viewBox="0 0 20 18" aria-hidden="true"><path d="M5.5 6.5 10 2.5 14.5 6.5M5.5 11.5 10 15.5 14.5 11.5"/></svg></i></button>`).join('')
  +(day===now?'<div id="now"></div>':'');
  const tr=trayList();if(aim&&!tr.some(b=>b.id===aim))aim=null;
  const left=$('tray').scrollLeft;
@@ -136,7 +136,7 @@ function lift(){
  p.el.classList.add('up');aim=null;
  drag={...p,g,gx:p.from==='box'?w/2:p.x0-r.left,gy:p.from==='box'?Math.min(h/2,32)+(p.touch?22:0):p.y0-r.top,inside:p.from==='plate',start:null};
  navigator.vibrate?.(8);move(p.px,p.py);requestAnimationFrame(edge)}
-function grab(e){ // the scissors, or the handle that makes a block longer: these move at once
+function grab(e){ // the scissors, or the handle that makes a block longer or shorter: these move at once
  const g=e.target.closest('[data-grow]'),x=g&&onDay('placed',day).find(p=>p.id===g.dataset.grow);if(g&&!x)return;moved=0;
  drag={tool:g?'grow':'cut',x,pid:e.pointerId,x0:e.clientX,y0:e.clientY,px:e.clientX,py:e.clientY,inside:!!g,up:e.pointerType==='mouse'?0:44,
   gy:g?e.clientY-$('lane').getBoundingClientRect().top-(x.start+x.mins-A)*PX:0};
@@ -146,8 +146,9 @@ const mark=(top,h,text,no)=>{let s=$('slot');if(!s){s=document.createElement('di
 function moveTool(x,y){
  const d=drag;d.px=x;d.py=y;if(!d.on&&Math.hypot(x-d.x0,y-d.y0)<6)return;d.on=true;
  const top=$('lane').getBoundingClientRect().top;
- if(d.tool==='grow'){const end=d.x.start+d.x.mins;d.to=Math.min(most(d.x),Math.max(end,A+Math.round((y-d.gy-top)/PX/SNAP)*SNAP));
-  if(d.to>end)mark((end-A)*PX,(d.to-end)*PX-1,clock(d.to));else $('slot')?.remove();return}
+ if(d.tool==='grow'){const end=d.x.start+d.x.mins;const m=A+(y-d.gy-top)/PX;
+  d.to=Math.abs(m-end)<SNAP/2?end:A+Math.round((m-A)/SNAP)*SNAP;const to=Math.max(Math.min(d.to,most(d.x)),Math.min(end,d.x.start+15));
+  if(to!==end)mark((Math.min(to,end)-A)*PX,Math.abs(to-end)*PX-1,clock(to));else $('slot')?.remove();return}
  if(!d.g){d.g=$('cut').firstElementChild.cloneNode(true);d.g.id='snip';document.body.append(d.g);aim=null;navigator.vibrate?.(8)}
  y-=d.up;d.g.style.left=x+'px';d.g.style.top=y+'px'; // above the finger, so that the line can be seen
  const s=$('scroll').getBoundingClientRect(),over=x>=s.left&&x<=s.right&&y>=s.top&&y<=s.bottom,m=A+(y-top)/PX;if(over&&d.py<s.bottom-70)d.inside=true;
@@ -156,7 +157,7 @@ function moveTool(x,y){
  const c=cutAt(d.x,m),no=typeof c==='string';mark(((no?d.x.start+d.x.mins/2:c)-A)*PX,0,no?c:clock(c),no)}
 function endTool(d,ok){
  moved=Date.now();d.g?.remove();$('slot')?.remove();
- if(ok&&d.tool==='grow')return extend(d.x,d.on?d.to:d.x.start+d.x.mins+15);
+ if(ok&&d.tool==='grow')return resize(d.x,d.on?d.to:d.x.start+d.x.mins+15);
  if(ok&&!d.on){cutting=!cutting;return draw()}
  if(ok&&d.x)return cut(d.x,d.m);
  draw()}
@@ -200,7 +201,7 @@ document.addEventListener('contextmenu',e=>{if(e.target.closest('.brick'))e.prev
 document.addEventListener('click',e=>{
  if(Date.now()-moved<350)return;const t=e.target,b=t.closest('button');
  if(b?.id==='cut'){cutting=!cutting;return draw()} // from the keyboard
- if(b?.dataset.grow){const p=onDay('placed',day).find(p=>p.id===b.dataset.grow);return p&&extend(p,p.start+p.mins+15)}
+ if(b?.dataset.grow){const p=onDay('placed',day).find(p=>p.id===b.dataset.grow);return p&&resize(p,p.start+p.mins+15)}
  if(b?.dataset.brick){cutting=false;aim=aim===b.dataset.brick?null:b.dataset.brick;draw();return}
  if(b?.dataset.placed&&cutting){const p=onDay('placed',day).find(p=>p.id===b.dataset.placed);return p&&cut(p,e.detail?A+(e.clientY-$('lane').getBoundingClientRect().top)/PX:p.start+p.mins/2)}
  if(b?.dataset.placed)return open({kind:'placed',id:b.dataset.placed});
