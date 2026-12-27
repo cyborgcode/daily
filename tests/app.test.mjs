@@ -1,10 +1,13 @@
 // Needs the local stack, the app on port 3000 and the two test users, see README.
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { after, before, test } from 'node:test';
-import { admin, APP, finger, get, launch, middle, phone, plus, reset, sample, session, signIn, stranger, today, until, users } from './helpers.mjs';
+import { createClient } from '@supabase/supabase-js';
+import { SignJWT } from 'jose';
+import { admin, APP, enter, finger, get, launch, local, middle, phone, prepare, reset, session, settings, stranger, today, until, users } from './helpers.mjs';
 
 let browser, sb;
-before(async () => { browser = await launch(); sb = await session('owner@example.com'); });
+before(async () => { prepare(); browser = await launch(); sb = await session('owner@example.com'); });
 after(() => browser?.close());
 
 for (const scheme of ['light', 'dark']) test(`every gesture, ${scheme}`, async t => {
@@ -18,7 +21,7 @@ for (const scheme of ['light', 'dark']) test(`every gesture, ${scheme}`, async t
   await page.goto(APP);
   await page.waitForURL('**/signin');
   assert.match(await page.locator('#gate img').evaluate(i => i.currentSrc), scheme === 'dark' ? /logo-dark/ : /logo-light/);
-  await signIn(page);
+  await enter(page);
   await page.waitForURL(APP + '/');
   await page.locator('#b-b1').waitFor();
   assert.equal(await page.title(), 'Daily');
@@ -85,16 +88,17 @@ for (const scheme of ['light', 'dark']) test(`every gesture, ${scheme}`, async t
   // a change made elsewhere shows without a reload
   await sb.from('docs').insert({ collection: 'bricks', id: 'far', data: { title: 'From afar', section: 'Studies', mins: 30, color: 'red', once: true, order: 1, by: 'channel' } }).throwOnError();
   const t0 = Date.now();
-  await page.locator('#b-far').waitFor({ timeout: 5000 });
+  await page.locator('#b-far').waitFor({ timeout: 7000 });
   t.diagnostic(`a remote change showed after ${Date.now() - t0} ms`);
 
   // sign out clears what the phone keeps
   await page.getByRole('button', { name: 'Today list' }).tap();
-  const ended = page.waitForResponse('**/auth/v1/logout**');
+  const ended = page.waitForResponse(r => r.url().endsWith('/api/session') && r.request().method() === 'DELETE');
   await page.getByRole('button', { name: 'Sign out' }).tap();
-  assert.equal((await ended).status(), 204, 'the server ends the session too');
+  assert.equal((await ended).status(), 200);
   await page.waitForURL('**/signin');
   assert.deepEqual(await page.evaluate(() => Object.keys(localStorage)), []);
+  assert.deepEqual(await ctx.cookies(), []);
   assert.deepEqual(errors, []);
 });
 
@@ -104,7 +108,7 @@ test('offline: opens, keeps a change, sends it later', async t => {
   t.after(() => ctx.close());
   let page = await ctx.newPage();
   await page.goto(APP);
-  await signIn(page);
+  await enter(page);
   await page.locator('#b-b3').waitFor();
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
   await until(() => page.evaluate(async () => !!(await caches.match('/'))));
@@ -136,7 +140,7 @@ test('a new version is used at the next open', async t => {
   t.after(() => ctx.close());
   const page = await ctx.newPage();
   await page.goto(APP + '/signin');
-  await signIn(page);
+  await enter(page);
   await until(() => page.evaluate(async () => !!(await caches.match('/'))));
   await page.evaluate(async () => { // what an older version would have left
     const c = await caches.open('daily');
@@ -159,7 +163,6 @@ test('a second user reads and writes nothing', async t => {
   assert.ok(s, 'the sign-in server takes it');
   assert.equal((await typed.from('docs').select()).data.length, 0);
   assert.ok((await typed.from('docs').insert({ collection: 'bricks', id: 'pw', data: {} })).error);
-  assert.equal((await fetch(APP + '/api/session', { method: 'POST', headers: { Authorization: `Bearer ${s.access_token}` } })).status, 403);
   await typed.auth.refreshSession();
   assert.equal((await typed.from('docs').select()).data.length, 0, 'also after a refresh');
   sb = await session('owner@example.com'); // the new password ended the old session
@@ -171,18 +174,72 @@ test('a second user reads and writes nothing', async t => {
   await other.from('docs').update({ data: {} }).eq('id', 'b1');
   await other.from('docs').delete().eq('id', 'b1');
   assert.equal((await get(sb, 'bricks', 'b1')).data.title, 'Read chapter 4');
+  for (const headers of [{}, { 'x-daily-key': '' }, { 'x-daily-key': 'x'.repeat(64) }]) {
+    const anon = createClient(local.API_URL, local.PUBLISHABLE_KEY, { auth: { persistSession: false }, global: { headers } });
+    assert.deepEqual((await anon.from('docs').select('*')).data, [], 'the public key alone reads nothing');
+    assert.ok((await anon.from('docs').insert({ collection: 'bricks', id: 'x', data: {} })).error);
+    assert.ok((await anon.from('docs').insert({ user_id: user.id, collection: 'bricks', id: 'x', data: {} })).error);
+    assert.deepEqual((await anon.from('docs').delete().eq('id', 'b1').select()).data, []);
+    assert.deepEqual((await anon.rpc('docs_state')).data, {});
+    assert.ok((await anon.rpc('password_try', { from_address: 'x' })).error);
+    assert.ok((await anon.rpc('import_all', { docs: [] })).error);
+    assert.ok((await anon.schema('private').from('access').select()).error);
+  }
+  assert.equal((await get(sb, 'bricks', 'b1')).data.title, 'Read chapter 4');
+  // an account that someone makes for themselves stores nothing
+  const mine = (await other.auth.getUser()).data.user.id;
+  assert.ok((await other.from('docs').insert({ user_id: mine, collection: 'bricks', id: 'x', data: {} })).error);
   const anon = stranger();
-  assert.ok((await anon.from('docs').select('*')).error, 'the public key alone is refused');
-  assert.ok((await anon.from('docs').insert({ collection: 'bricks', id: 'x', data: {} })).error);
-  assert.ok((await anon.rpc('import_all', { docs: [] })).error);
   assert.ok((await anon.auth.signUp({ email: 'third@example.com', password: 'long-enough-1' })).error, 'no sign-ups');
   assert.ok((await anon.auth.signInWithOtp({ email: 'third@example.com' })).error, 'no sign-ups by code');
-  // the sign-in screen turns them away too
+});
+
+test('only the password opens the app', async t => {
+  await reset(sb);
+  const post = (password, address = 'a') => fetch(APP + '/api/session', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-real-ip': address }, body: JSON.stringify({ password }) });
+  const docs = (cookie, init) => fetch(APP + '/api/docs' + (init ? '' : '?collection=bricks'), { ...init, headers: { ...(cookie && { cookie }) } });
+  const ok = await post(settings.DAILY_PASSWORD);
+  assert.equal(ok.status, 200);
+  const set = ok.headers.get('set-cookie');
+  assert.match(set, /^__Host-daily=.*HttpOnly; Secure; SameSite=Strict$/);
+  const cookie = set.split(';')[0];
+  assert.equal((await (await docs(cookie)).json()).length, 4);
+
+  // no cookie, a changed one, one signed with something else, an expired one
+  const [h, p, s] = cookie.slice('__Host-daily='.length).split('.');
+  const forged = (key, exp) => new SignJWT({}).setProtectedHeader({ alg: 'HS256' }).setIssuedAt(1).setExpirationTime(exp).sign(key);
+  const good = createHmac('sha256', settings.DATA_KEY).update('session:' + settings.DAILY_PASSWORD).digest();
+  const old = createHmac('sha256', settings.DATA_KEY).update('session:an-older-password').digest();
+  for (const [why, c] of Object.entries({
+    none: '', changed: `${h}.${p}.${s.slice(0, -4)}AAAA`, unsigned: `${Buffer.from('{"alg":"none"}').toString('base64url')}.${p}.`,
+    expired: await forged(good, 2), 'an older password': await forged(old, '1d'), 'another key': await forged(Buffer.alloc(32), '1d'),
+  })) {
+    const c2 = c && '__Host-daily=' + c;
+    assert.equal((await docs(c2)).status, 401, why);
+    for (const method of ['PUT', 'DELETE']) assert.equal((await docs(c2, { method, body: JSON.stringify({ collection: 'bricks', id: 'b1', data: {} }) })).status, 401, why);
+  }
+  assert.match((await docs('__Host-daily=' + await forged(good, '1d'))).headers.get('set-cookie'), /^__Host-daily=/, 'an old cookie is renewed');
+  assert.equal((await docs(cookie, { method: 'PUT', body: '{"collection":"users","id":"x","data":{}}' })).status, 400);
+  assert.equal((await get(sb, 'bricks', 'b1')).data.title, 'Read chapter 4');
+
+  // ten tries, then not even the right one, but another address still gets in
+  for (let i = 0; i < 9; i++) assert.equal((await post('wrong ' + i)).status, 403);
+  assert.equal((await post('wrong')).status, 429);
+  assert.equal((await post(settings.DAILY_PASSWORD)).status, 429);
+  assert.equal((await post(settings.DAILY_PASSWORD, 'b')).status, 200);
+
+  // on the screen
   const ctx = await phone(browser);
   t.after(() => ctx.close());
   const page = await ctx.newPage();
   await page.goto(APP);
-  await signIn(page, 'other@example.com');
-  await until(() => page.evaluate(() => localStorage.getItem('session') === null));
-  assert.match(page.url(), /signin/);
+  await enter(page, 'not the password');
+  await page.getByText('That password is wrong.').waitFor();
+  await enter(page);
+  await page.locator('#b-b1').waitFor();
+  assert.equal(await page.evaluate(() => document.cookie), '', 'scripts can’t read the cookie');
+  // a session that the server no longer takes leads back to the sign-in screen
+  await ctx.clearCookies();
+  await page.reload();
+  await page.waitForURL('**/signin');
 });

@@ -1,9 +1,17 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
 import { chromium, devices } from 'playwright';
 
 export const APP = 'http://localhost:3000';
 export const local = JSON.parse(execFileSync('npx', ['supabase', 'status', '-o', 'json'], { stdio: ['ignore', 'pipe', 'ignore'] }).toString().match(/\{[^]*\}/)[0]);
+export const settings = Object.fromEntries(readFileSync('.env.local', 'utf8').split('\n').filter(l => /^\w+=/.test(l)).map(l => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+// The owner and the key of the app's server, as the set-up in README does it. Forgets earlier tries of the password.
+export function prepare() {
+  const key = createHash('sha256').update(settings.DATA_KEY).digest('hex');
+  execFileSync('docker', ['exec', 'supabase_db_daily', 'psql', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', `update private.access set owner = '${settings.OWNER_USER_ID}', server_key = '${key}'; delete from private.tries`]);
+}
 export const admin = createClient(local.API_URL, local.SECRET_KEY, { auth: { persistSession: false } });
 export const stranger = () => createClient(local.API_URL, local.PUBLISHABLE_KEY, { auth: { persistSession: false } });
 
@@ -56,8 +64,14 @@ export async function mailed(email, after) {
   }
   throw new Error('no mail');
 }
+export async function enter(page, password = settings.DAILY_PASSWORD) {
+  await page.waitForURL('**/signin');
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+}
+// On the page that lets a client in: the code from the email
 export async function signIn(page, email = 'owner@example.com') {
-  await page.waitForURL('**/signin**');
+  await page.waitForURL('**/oauth/consent**');
   await page.waitForTimeout(1100); // one mail a second for a user, and session() just used one
   const after = new Date(Date.now() - 1000);
   await page.getByLabel('Email').fill(email);

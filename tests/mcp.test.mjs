@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
 import { createClient } from '@supabase/supabase-js';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { APP, get, launch, local, phone, plus, reset, sample, session, signIn, today, until } from './helpers.mjs';
+import { APP, enter, get, launch, local, phone, plus, prepare, reset, sample, session, signIn, today, until } from './helpers.mjs';
 
 const MCP = APP + '/api/mcp';
 const url64 = b => Buffer.from(b).toString('base64url');
@@ -33,7 +33,7 @@ async function connect(token) {
   return c;
 }
 
-before(async () => { browser = await launch(); sb = await session('owner@example.com'); await reset(sb); });
+before(async () => { prepare(); browser = await launch(); sb = await session('owner@example.com'); await reset(sb); });
 after(async () => { await mcp?.close(); await browser?.close(); });
 
 test('401 and discovery', async () => {
@@ -65,7 +65,7 @@ test('sign in, allow, swap the code, refresh', async t => {
   // Deny first
   let a = authorize(client.client_id, redirect);
   await page.goto(a.url);
-  await signIn(page); // not signed in here: the code screen comes first, then back to the consent page
+  await signIn(page); // the code screen comes first, each time
   await page.getByText('wants to use your Daily').waitFor();
   assert.match(await page.locator('#gate').textContent(), /Some app wants.*localhost:\d+/s);
   await page.screenshot({ path: 'test-results/consent.png' });
@@ -75,6 +75,7 @@ test('sign in, allow, swap the code, refresh', async t => {
 
   a = authorize(client.client_id, redirect);
   await page.goto(a.url);
+  await signIn(page);
   await page.getByRole('button', { name: 'Allow' }).click();
   await until(() => got.length === 2);
   assert.equal(got[1].get('state'), 'st4te');
@@ -85,6 +86,7 @@ test('sign in, allow, swap the code, refresh', async t => {
   if (ok.status !== 200) { // the failed try used the code up
     a = authorize(client.client_id, redirect);
     await page.goto(a.url).catch(() => {});
+    if (page.url().includes('/oauth/consent')) await signIn(page);
     await until(() => got.length === 3);
     ok = await exchange({ ...form, code: got[2].get('code'), code_verifier: a.verifier });
   }
@@ -99,12 +101,10 @@ test('only known callbacks can be allowed, and only by the owner', async t => {
   const ctx = await phone(browser);
   t.after(() => ctx.close());
   const page = await ctx.newPage();
-  await page.goto(APP + '/signin');
-  await signIn(page);
-  await page.waitForURL(APP + '/');
   for (const [uri, ok] of [['https://claude.ai/api/mcp/auth_callback', true], ['http://127.0.0.1:9/callback', true], ['https://evil.example/callback', false], ['http://localhost:9/other', false]]) {
     const { body } = await register(uri, 'Someone');
     await page.goto(authorize(body.client_id, uri).url);
+    await signIn(page);
     await page.getByText('wants to use your Daily').waitFor();
     assert.equal(await page.getByRole('button', { name: 'Allow' }).isEnabled(), ok, uri);
     if (ok) continue;
@@ -237,7 +237,7 @@ test('a change through MCP shows in the open app', async t => {
   t.after(() => ctx.close());
   const page = await ctx.newPage();
   await page.goto(APP);
-  await signIn(page);
+  await enter(page);
   await page.locator('#b-b3').waitFor();
   await page.waitForTimeout(1500);
   const t0 = Date.now();

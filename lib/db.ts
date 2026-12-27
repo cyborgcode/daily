@@ -1,6 +1,6 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
+import { end } from './client';
 
-// The part of a document store that the page calls, on top of the `docs` table.
+// The part of a document store that the page calls, on top of /api/docs.
 type Data = Record<string, unknown>;
 type Snapshot = { docs: { id: string; data: () => Data }[]; metadata: { fromCache: false } };
 type Watch = {
@@ -13,33 +13,26 @@ type Watch = {
   timer?: ReturnType<typeof setTimeout>;
 };
 
-const PAGE = 1000;
+const EVERY = 4000;
 const TIMEOUT = 14000; // the page gives up on a write after 15 s and sends it again
 
-export function openDb(sb: SupabaseClient) {
+export function openDb() {
   const watches: Watch[] = [];
   const writing = new Map<string, number>(); // writes on their way, by collection
   const epoch = new Map<string, number>(); // counts finished writes, by collection
 
-  // Without a session the server would answer as a stranger, so never ask.
-  async function user() {
-    const { data, error } = await sb.auth.getSession();
-    if (!data.session) throw error ?? new Error('Not signed in');
-    return data.session.user.id;
+  async function call(method: 'GET' | 'PUT' | 'DELETE', what: object, body = method !== 'GET') {
+    const res = await fetch('/api/docs' + (body ? '' : '?' + new URLSearchParams(what as Record<string, string>)), {
+      method,
+      signal: AbortSignal.timeout(TIMEOUT),
+      ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(what) }),
+    });
+    if (res.status === 401) end();
+    if (!res.ok) throw new Error('The server answered ' + res.status);
+    return res.json();
   }
-
-  async function fetchAll(w: Watch) {
-    await user();
-    const rows: { id: string; data: Data }[] = [];
-    for (;;) {
-      let q = sb.from('docs').select('id,data').eq('collection', w.collection);
-      if (w.from) q = q.gte('data->>date', w.from);
-      const { data, error } = await q.order('id').range(rows.length, rows.length + PAGE - 1).abortSignal(AbortSignal.timeout(TIMEOUT));
-      if (error) throw error;
-      rows.push(...data);
-      if (data.length < PAGE) return rows;
-    }
-  }
+  const fetchAll = (w: Watch): Promise<{ id: string; data: Data }[]> =>
+    call('GET', { collection: w.collection, ...(w.from && { from: w.from }) });
 
   // A read that crossed one of our own writes may show the state before it, so it is read again.
   async function read(w: Watch) {
@@ -71,11 +64,10 @@ export function openDb(sb: SupabaseClient) {
   }
   const readAll = () => watches.forEach(w => void read(w));
 
-  async function write(collection: string, run: () => PromiseLike<{ error: unknown }>) {
+  async function write(collection: string, run: () => Promise<unknown>) {
     writing.set(collection, (writing.get(collection) ?? 0) + 1);
     try {
-      const { error } = await run();
-      if (error) throw error;
+      await run();
     } finally {
       writing.set(collection, writing.get(collection)! - 1);
       epoch.set(collection, (epoch.get(collection) ?? 0) + 1);
@@ -83,24 +75,25 @@ export function openDb(sb: SupabaseClient) {
     }
   }
 
-  let channel: ReturnType<SupabaseClient['channel']> | undefined;
-  function listen() {
-    if (channel) void sb.removeChannel(channel);
-    channel = sb
-      .channel('docs-' + Date.now())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'docs' }, p => {
-        const row = (p.eventType === 'DELETE' ? p.old : p.new) as { collection?: string };
-        for (const w of watches) if (!row.collection || w.collection === row.collection) later(w, 150);
-      })
-      .subscribe(status => {
-        if (status === 'SUBSCRIBED') readAll(); // first time and after each reconnect
-      });
+  // Asks every few seconds what changed, while the page is in view.
+  let state: Record<string, string> | undefined;
+  let beat: ReturnType<typeof setTimeout> | undefined;
+  async function look() {
+    clearTimeout(beat);
+    if (document.hidden) return;
+    try {
+      const now: Record<string, string> = await call('GET', {});
+      // the first time too: the first reads may be older than this answer
+      for (const w of watches) if (!state || now[w.collection] !== state[w.collection]) void read(w);
+      state = now;
+    } catch {} // the reads tell the page about trouble
+    clearTimeout(beat);
+    beat = setTimeout(look, EVERY);
   }
-  // iOS cuts the socket in the background without telling, so coming back always reads.
   function back() {
     if (document.hidden) return;
     readAll();
-    if (channel?.state !== 'joined') listen();
+    void look();
   }
   addEventListener('online', back);
   addEventListener('pageshow', e => e.persisted && back());
@@ -115,7 +108,7 @@ export function openDb(sb: SupabaseClient) {
       const w: Watch = { collection, from, next, fail, reading: false, again: false };
       watches.push(w);
       void read(w);
-      if (!channel) listen();
+      if (!beat) beat = setTimeout(look, 0);
     },
   });
 
@@ -124,16 +117,8 @@ export function openDb(sb: SupabaseClient) {
     doc(path: string) {
       const [collection, id] = path.split('/');
       return {
-        set: (data: Data) =>
-          write(collection, async () => {
-            const user_id = await user();
-            return sb.from('docs').upsert({ user_id, collection, id, data }).abortSignal(AbortSignal.timeout(TIMEOUT));
-          }),
-        delete: () =>
-          write(collection, async () => {
-            const user_id = await user();
-            return sb.from('docs').delete().match({ user_id, collection, id }).abortSignal(AbortSignal.timeout(TIMEOUT));
-          }),
+        set: (data: Data) => write(collection, () => call('PUT', { collection, id, data })),
+        delete: () => write(collection, () => call('DELETE', { collection, id })),
       };
     },
   };

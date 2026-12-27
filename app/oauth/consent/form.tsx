@@ -1,16 +1,14 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { signedIn, supabase } from '../../../lib/client';
+import { supabase } from '../../../lib/supabase';
+import { Code } from './code';
 
 type Reply = { redirect?: string; error?: string; client?: string; host?: string; known?: boolean };
 
 async function ask(action: 'look' | 'approve' | 'deny'): Promise<Reply> {
   const id = new URLSearchParams(location.search).get('authorization_id') ?? '';
   const { data } = await supabase().auth.getSession();
-  if (!signedIn() || !data.session) {
-    location.replace('/signin?next=' + encodeURIComponent('/oauth/consent?authorization_id=' + id));
-    return {};
-  }
+  if (!data.session) return { error: 'Sign in first.' };
   try {
     const res = await fetch('/api/consent', {
       method: 'POST',
@@ -30,9 +28,11 @@ export function Consent() {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const [inside, setInside] = useState(false);
+
   useEffect(() => {
-    void ask('look').then(r => (r.error ? setErr(r.error) : setWho(r)));
-  }, []);
+    if (inside) void ask('look').then(r => (r.error ? setErr(r.error) : setWho(r)));
+  }, [inside]);
   async function decide(action: 'approve' | 'deny') {
     setBusy(true);
     setErr('');
@@ -40,6 +40,7 @@ export function Consent() {
     if (r.error) { setErr(r.error); setBusy(false); }
   }
 
+  if (!inside) return <Code done={() => setInside(true)} />;
   return (
     <>
       {who.client ? (

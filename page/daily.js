@@ -280,7 +280,7 @@ function show(t){ // switch tabs; the day keeps its place, and the notes at the 
 
 async function leave(){ // clears what this device keeps, then ends the session
  if(Object.keys(out).length&&!confirm('Some changes are not saved yet. Sign out and lose them?'))return;
- left=true;for(const k of['base','out','opened','tab','owner','backup'])localStorage.removeItem(k);await signOut()}
+ left=true;for(const k of['base','out','opened','tab','backup'])localStorage.removeItem(k);await signOut()}
 
 /* ---------- start ---------- */
 let seen=today();
