@@ -36,6 +36,7 @@ export const sample = () => [
 ].map(([collection, id, data]) => ({ collection, id, data }));
 
 export async function reset(sb, docs = sample()) {
+  sql("delete from private.tries where address = 'local'"); // every test signs in, and only ten tries are allowed
   await sb.from('docs').delete().neq('id', '').throwOnError();
   if (docs.length) await sb.from('docs').insert(docs).throwOnError();
 }

@@ -255,6 +255,77 @@ for (const scheme of ['light', 'dark']) test(`scissors and longer blocks, ${sche
   assert.deepEqual(errors, []);
 });
 
+for (const scheme of ['light', 'dark']) test(`thrown to the top, ${scheme}`, async t => {
+  const placed = (id, brick, title, start, more = {}) => ({ collection: 'placed', id, data: { brick, title, section: 'Studies', color: 'yellow', date: today, start, mins: 60, planned: 60, done: false, at: '2026-01-01T00:00:00.000Z', ...more } });
+  const brick = (id, title, more = {}) => ({ collection: 'bricks', id, data: { title, section: 'Studies', mins: 60, color: 'yellow', once: true, order: 1, by: 'me', ...more } });
+  await reset(sb, [
+    brick('rep', 'Reading', { once: false }), placed('r1', 'rep', 'Reading', 600), placed('r2', 'rep', 'Reading', 660),
+    brick('one', 'Essay'), placed('e1', 'one', 'Essay', 720), brick('dup', 'Spare'),
+    { collection: 'courses', id: 'c', data: { title: 'Algebra', order: 1 } }, { collection: 'rows', id: 'r', data: { course: 'c', title: 'Sheet 1', mins: 60, left: 60 } },
+    brick('today-r', 'Algebra Sheet 1', { by: 'list', row: 'r' }), placed('a1', 'today-r', 'Algebra Sheet 1', 780),
+  ]);
+  const ctx = await phone(browser, scheme);
+  t.after(() => ctx.close());
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.goto(APP);
+  await enter(page);
+  await page.locator('#p-r1').waitFor();
+  await page.waitForLoadState('networkidle');
+  await page.locator('#scroll').evaluate(e => { e.scrollTop = 330; });
+  const hand = await finger(page);
+  const top = { x: 180, y: 50 };
+  const idle = () => until(() => page.evaluate(() => localStorage.getItem('out') === '{}'));
+  const place = () => page.locator('#scroll').evaluate(e => e.scrollTop);
+  const ids = async c => (await sb.from('docs').select('id').eq('collection', c)).data.map(d => d.id).sort().join();
+
+  // one of two copies: the other one and the block in the box stay
+  const cdp = await ctx.newCDPSession(page), from = await middle(page.locator('#p-r2'));
+  const send = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [p] : [] });
+  await send('touchStart', from);
+  await page.waitForTimeout(300);
+  assert.deepEqual([await page.locator('#bin').count(), await page.locator('#bin.on').count()], [1, 0]);
+  await page.screenshot({ path: `test-results/bin-${scheme}.png` });
+  for (let i = 1; i <= 8; i++) await send('touchMove', { x: from.x + (top.x - from.x) * i / 8, y: from.y + (top.y - from.y) * i / 8 });
+  await page.locator('#bin.on').waitFor();
+  await page.screenshot({ path: `test-results/bin-on-${scheme}.png` });
+  await send('touchEnd');
+  await page.waitForTimeout(400);
+  await idle();
+  assert.equal(await place(), 330, 'the day is where it was');
+  assert.equal(await page.locator('#bin').count(), 0);
+  assert.equal(await page.locator('#toast').isVisible(), false, 'no popup after a change');
+  assert.deepEqual([await ids('placed'), await ids('bricks')], ['a1,e1,r1', 'dup,one,rep,today-r']);
+  await page.locator('#undo').tap();
+  await idle();
+  assert.equal(await ids('placed'), 'a1,e1,r1,r2');
+
+  // the only block of a task takes the task with it, and Undo brings both back
+  await hand.drag(await middle(page.locator('#p-e1')), top);
+  await idle();
+  assert.deepEqual([await ids('placed'), await ids('bricks')], ['a1,r1,r2', 'dup,rep,today-r']);
+  await page.locator('#undo').tap();
+  await idle();
+  assert.deepEqual([await ids('placed'), await ids('bricks')], ['a1,e1,r1,r2', 'dup,one,rep,today-r']);
+
+  // straight out of the box; a file stays in its course
+  await hand.drag(await middle(page.locator('#b-dup')), top, 0);
+  await idle();
+  assert.equal(await ids('bricks'), 'one,rep,today-r');
+  await page.locator('#scroll').evaluate(e => { e.scrollTop = 560; });
+  await hand.drag(await middle(page.locator('#p-a1')), top);
+  await idle();
+  assert.deepEqual([await ids('placed'), await ids('bricks'), await ids('rows')], ['e1,r1,r2', 'one,rep', 'r']);
+
+  // the days of the week, just under it, delete nothing
+  const week = await middle(page.locator('#week'));
+  await hand.drag(await middle(page.locator('#p-e1')), week);
+  await page.waitForTimeout(300);
+  assert.equal(await ids('placed'), 'e1,r1,r2');
+  assert.deepEqual(errors, []);
+});
+
 test('offline: opens, keeps a change, sends it later', async t => {
   await reset(sb);
   const ctx = await phone(browser);

@@ -35,8 +35,8 @@ function fit(d,want,m,skip,reach=Infinity){ // closest start to `want` where m m
 function commit(ops,say,keep=true){
  if(keep){undo.push(ops.map(([p])=>{const[c,id]=p.split('/');return[p,all(c)[id]||null]}));if(undo.length>30)undo.shift()}
  for(const[p,d]of ops)out[p]={d};
- store('out',out);draw();if(say)toast(say,keep);flush()}
-function back(){const ops=undo.pop();if(ops){commit(ops,null,false);$('toast').hidden=true}}
+ store('out',out);draw();$('toast').hidden=true;if(say)$('said').textContent=say;flush()}
+function back(){const ops=undo.pop();if(ops)commit(ops,null,false)}
 async function flush(){
  if(busy||left)return;busy=true;
  for(let p;p=Object.keys(out)[0];){
@@ -47,7 +47,7 @@ async function flush(){
   catch{note('Not saved yet. Your changes are kept here and will be sent again.');setTimeout(()=>{busy=false;flush()},8000);return}}
  busy=false}
 function note(s=''){$('msg').textContent=s||(late?'This may be out of date until the connection is back.':'')}
-let tt;function toast(s,u){$('toast').firstElementChild.textContent=s;$('toast').lastElementChild.hidden=!u;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,5000)}
+let tt;function toast(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,5000)}
 
 /* ---------- actions ---------- */
 const mint=k=>k+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
@@ -67,6 +67,10 @@ function resize(p,to){const n=after(p),end=p.start+p.mins;
  if(to>end&&most(p)===end){draw();return toast(n?.start===end?n.title+' comes right after it':'It can’t get longer')}
  to=Math.max(Math.min(to,most(p)),Math.min(end,p.start+15));if(to===end)return draw();
  commit([['placed/'+p.id,{...clean(p),mins:to-p.start,at:new Date().toISOString()}]],p.title+' now ends at '+clock(to))}
+function toss(from,x){ // thrown to the top. From the day only that block goes, and a task that is used once goes with its last block
+ if(from==='box')return commit([['bricks/'+x.id,null]],x.title+' is deleted');
+ const b=all('bricks')[x.brick],last=b?.once&&!(b.row&&x.done)&&!list('placed').some(p=>p.brick===x.brick&&p.id!==x.id);
+ commit([['placed/'+x.id,null],...(last?[['bricks/'+x.brick,null]]:[])],x.title+(last||!b?' is deleted':' is off this day'))}
 function tick(p){const now=today(),b=all('bricks')[p.brick],r=b?.row&&all('rows')[b.row],at=new Date().toISOString();
  if(r)return tickPart(p,b.row,r,now,at);
  const ops=[['placed/'+p.id,{...clean(p),done:!p.done,at}]];
@@ -134,7 +138,9 @@ function lift(){
  const g=document.createElement('div');g.id='ghost';g.className='brick '+(COL[p.x.color]||'y')+(p.x.mins<30?' low':'');
  g.innerHTML=inner(p.x.title,p.x.mins>=30?len(p.x.mins):'');g.style.cssText=`width:${w}px;height:${h}px;right:auto`;document.body.append(g);
  p.el.classList.add('up');aim=null;
- drag={...p,g,gx:p.from==='box'?w/2:p.x0-r.left,gy:p.from==='box'?Math.min(h/2,32)+(p.touch?22:0):p.y0-r.top,inside:p.from==='plate',start:null};
+ const bin=document.createElement('div'),t=$('week').getBoundingClientRect(),l=document.querySelector('header').getBoundingClientRect().left;
+ bin.id='bin';bin.textContent='Throw here to delete';bin.style.cssText=`left:${l}px;height:${t.top}px`;document.body.append(bin);
+ drag={...p,g,gx:p.from==='box'?w/2:p.x0-r.left,gy:p.from==='box'?Math.min(h/2,32)+(p.touch?22:0):p.y0-r.top,inside:p.from==='plate',start:null,top:$('scroll').scrollTop};
  navigator.vibrate?.(8);move(p.px,p.py);requestAnimationFrame(edge)}
 function grab(e){ // the scissors, or the handle that makes a block longer or shorter: these move at once
  const g=e.target.closest('[data-grow]'),x=g&&onDay('placed',day).find(p=>p.id===g.dataset.grow);if(g&&!x)return;moved=0;
@@ -166,6 +172,7 @@ function move(x,y){
  const d=drag;d.px=x;d.py=y;d.g.style.left=x-d.gx+'px';d.g.style.top=y-d.gy+'px';
  const s=$('scroll').getBoundingClientRect(),b=$('box').getBoundingClientRect(),over=x>=s.left&&x<=s.right&&y>=s.top&&y<=s.bottom;
  d.back=d.from==='plate'&&x>=b.left&&x<=b.right&&y>=b.top&&y<=b.bottom;$('box').classList.toggle('back',d.back);
+ const bin=$('bin').getBoundingClientRect();d.gone=y<bin.bottom&&x>=bin.left;$('bin').classList.toggle('on',d.gone);
  if(over&&y<s.bottom-70)d.inside=true;
  let slot=$('slot');d.start=null;
  if(over){const want=A+Math.round((y-d.gy-$('lane').getBoundingClientRect().top)/PX/SNAP)*SNAP;d.start=fit(day,Math.min(Math.max(want,A),Z-d.x.mins),d.x.mins,d.x.id,d.x.mins+45)}
@@ -179,8 +186,9 @@ function edge(){ // scroll the day while a block is held near its top or bottom
  requestAnimationFrame(edge)}
 function end(ok){
  clearTimeout(press?.timer);press=null;const d=drag;drag=null;if(d?.tool)return endTool(d,ok);
- if(d){moved=Date.now();d.g.remove();$('slot')?.remove();$('box').classList.remove('back');d.el.classList.remove('up');
+ if(d){moved=Date.now();d.g.remove();$('bin').remove();$('slot')?.remove();$('box').classList.remove('back');d.el.classList.remove('up');
   if(ok&&Math.hypot(d.px-d.x0,d.py-d.y0)<6){if(d.from==='box'){aim=d.x.id;return draw()}draw();return open({kind:'placed',id:d.x.id})} // a slow tap is still a tap
+  if(ok&&d.gone){$('scroll').scrollTop=d.top;return toss(d.from,d.x)} // the way up scrolled the day
   if(ok&&d.back)return putBack(d.x);
   if(ok&&d.start!==null)return d.from==='box'?place(d.x,d.start):d.start!==d.x.start?shift(d.x,d.start):draw();
   if(ok&&d.inside)toast('There is no room there');}
@@ -208,7 +216,7 @@ document.addEventListener('click',e=>{
  if(b?.dataset.day)return go(b.dataset.day);
  if(aim&&t.closest('#plate')){const x=trayList().find(k=>k.id===aim),want=A+Math.floor((e.clientY-$('lane').getBoundingClientRect().top)/PX/SNAP)*SNAP,s=fit(day,Math.min(Math.max(want,A),Z-x.mins),x.mins,null,x.mins+45);
   return s===null?toast('There is no room there'):place(x,s)}});
-$('undo').onclick=back;$('toast').lastElementChild.onclick=back;$('jump').onclick=()=>go(today());
+$('undo').onclick=back;$('jump').onclick=()=>go(today());
 $('new').onclick=()=>open({kind:'brick',id:null});$('edit').onclick=()=>open({kind:'brick',id:aim});$('stop').onclick=()=>{aim=null;draw()};
 $('auto').onclick=()=>{const x=trayList().find(k=>k.id===aim),n=new Date(),from=day===today()?Math.ceil((n.getHours()*60+n.getMinutes())/SNAP)*SNAP:540;
  const g=gaps(day).map(([a,b])=>[Math.max(a,from),b]).find(([a,b])=>b-a>=x.mins);if(!g)return toast('No gap left that fits it today');place(x,g[0]);$('scroll').scrollTop=(g[0]-A-45)*PX};
