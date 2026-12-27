@@ -326,6 +326,28 @@ for (const scheme of ['light', 'dark']) test(`thrown to the top, ${scheme}`, asy
   assert.deepEqual(errors, []);
 });
 
+test('the arrows open the Monday of the next and the last week', async t => {
+  await reset(sb);
+  const ctx = await phone(browser);
+  t.after(() => ctx.close());
+  const page = await ctx.newPage();
+  await page.goto(APP);
+  await enter(page);
+  await page.locator('#b-b1').waitFor();
+  await page.waitForLoadState('networkidle');
+  const chosen = () => page.locator('#week [aria-current]').evaluate(e => [e.id, e.dataset.day]);
+  const later = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+  const monday = await page.locator('#d0').getAttribute('data-day');
+  for (const from of [0, 2, 6]) {
+    await page.locator('#d' + from).tap();
+    await page.locator('#next').tap();
+    assert.deepEqual(await chosen(), ['d0', later(monday, 7)], 'next, from day ' + from);
+    await page.locator('#d' + from).tap();
+    await page.locator('#prev').tap();
+    assert.deepEqual(await chosen(), ['d0', monday], 'back, from day ' + from);
+  }
+});
+
 test('offline: opens, keeps a change, sends it later', async t => {
   await reset(sb);
   const ctx = await phone(browser);
