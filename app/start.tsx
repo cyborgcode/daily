@@ -18,6 +18,7 @@ export function Start() {
     if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
       void navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
     }
+    void navigator.storage?.persist?.().catch(() => {}); // asks the browser not to clear what is kept here
   }, []);
   return null;
 }

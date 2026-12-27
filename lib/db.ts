@@ -86,7 +86,9 @@ export function openDb() {
       // the first time too: the first reads may be older than this answer
       for (const w of watches) if (!state || now[w.collection] !== state[w.collection]) void read(w);
       state = now;
-    } catch {} // the reads tell the page about trouble
+    } catch {
+      readAll(); // these tell the page about trouble, and try again
+    }
     clearTimeout(beat);
     beat = setTimeout(look, EVERY);
   }

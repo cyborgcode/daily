@@ -288,13 +288,14 @@ function wake(){if(seen!==today()){if(day===seen)day=today();seen=today();draw()
 setInterval(wake,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){wake();flush()}});addEventListener('online',flush);
 show(tab);
 {
- const slow=setTimeout(()=>{late=true;note();if(!ready)$('sum').textContent='Your blocks are taking a while to load'},10000);
+ const old=()=>{late=true;if(!Object.keys(out).length)note()}; // a change that waits says so itself
+ const slow=setTimeout(()=>{old();if(!ready)$('sum').textContent='Your blocks are taking a while to load'},10000);
  const got={};
  const hear=(c,q)=>q.onSnapshot(s=>{
   if(s.metadata.fromCache&&(!s.docs.length||ready))return;
   base[c]=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));
   if(!s.metadata.fromCache){got[c]=1;if(got.bricks&&got.placed){ready=true;late=false;clearTimeout(slow);if(!Object.keys(out).length)note()}}
-  store('base',base);draw()},()=>{late=true;clearTimeout(slow);note()});
+  store('base',base);draw()},()=>{old();clearTimeout(slow)});
  hear('bricks',db.collection('bricks'));
  hear('placed',db.collection('placed').where('date','>=',plus(today(),-42)));
  hear('fixed',db.collection('fixed').where('date','>=',plus(today(),-7)));

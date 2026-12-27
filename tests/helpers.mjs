@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createServer, request } from 'node:http';
 import { createClient } from '@supabase/supabase-js';
 import { chromium, devices } from 'playwright';
 
@@ -51,6 +52,26 @@ export async function enter(page, password = settings.DAILY_PASSWORD) {
 export async function allow(page, password = settings.DAILY_PASSWORD) {
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Allow' }).click();
+}
+// The app behind a connection that can be made 'slow', 'broken' (502) or 'down'
+export async function connection() {
+  const c = { state: 'up', cookies: x => x };
+  const server = createServer(async (q, r) => {
+    if (c.state === 'down') return q.socket.destroy();
+    if (c.state === 'broken') return r.writeHead(502).end('Bad gateway');
+    if (c.state === 'slow') await new Promise(ok => setTimeout(ok, 5000));
+    if (r.destroyed) return;
+    const up = request(APP + q.url, { method: q.method, headers: c.cookies({ ...q.headers, host: new URL(APP).host }) }, a => {
+      r.writeHead(a.statusCode, c.cookies({ ...a.headers }));
+      a.pipe(r);
+    }).on('error', () => r.destroy());
+    r.on('close', () => up.destroy());
+    q.pipe(up);
+  });
+  await new Promise(ok => server.listen(0, ok));
+  c.url = 'http://localhost:' + server.address().port;
+  c.close = () => { server.closeAllConnections(); server.close(); };
+  return c;
 }
 export const launch = () => chromium.launch();
 export async function phone(browser, colorScheme = 'light', more = {}) {

@@ -4,7 +4,7 @@ import { createHmac } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { createClient } from '@supabase/supabase-js';
 import { SignJWT } from 'jose';
-import { admin, APP, enter, finger, get, launch, local, middle, phone, prepare, reset, settings, today, until, withKey } from './helpers.mjs';
+import { admin, APP, connection, enter, finger, get, launch, local, middle, phone, prepare, reset, settings, today, until, withKey } from './helpers.mjs';
 
 let browser, sb;
 before(async () => { prepare(); browser = await launch(); sb = withKey(settings.DATA_KEY); });
@@ -24,6 +24,7 @@ for (const scheme of ['light', 'dark']) test(`every gesture, ${scheme}`, async t
   await enter(page);
   await page.waitForURL(APP + '/');
   await page.locator('#b-b1').waitFor();
+  await page.waitForLoadState('networkidle'); // the first reads redraw the page
   assert.equal(await page.title(), 'Daily');
   const hand = await finger(page);
   const scroll = top => page.locator('#scroll').evaluate((e, top) => { e.scrollTop = top; }, top);
@@ -126,6 +127,10 @@ test('offline: opens, keeps a change, sends it later', async t => {
   await page.getByRole('button', { name: 'Next gap' }).tap();
   await page.locator('#lane .brick', { hasText: 'Call the bank' }).waitFor();
   await until(async () => /Not saved yet/.test(await page.locator('#msg').textContent()), 20000);
+  for (let i = 0; i < 12; i++) { // and it keeps saying so
+    await page.waitForTimeout(500);
+    assert.match(await page.locator('#msg').textContent(), /Not saved yet/);
+  }
   await page.reload();
   await page.locator('#lane .brick', { hasText: 'Call the bank' }).waitFor();
   const count = async () => (await sb.from('docs').select('id').eq('collection', 'placed')).data.length;
@@ -133,6 +138,38 @@ test('offline: opens, keeps a change, sends it later', async t => {
   await ctx.setOffline(false);
   await until(async () => (await count()) === 3, 20000);
   await until(async () => (await page.locator('#msg').textContent()) === '', 20000);
+});
+
+test('a weak, broken or lost connection', async t => {
+  await reset(sb);
+  const net = await connection();
+  const ctx = await phone(browser);
+  t.after(async () => { await ctx.close(); net.close(); });
+  const page = await ctx.newPage();
+  await page.goto(net.url);
+  await enter(page);
+  await page.locator('#b-b3').waitFor();
+  await until(() => page.evaluate(async () => !!(await caches.match('/'))));
+  const message = text => until(async () => (await page.locator('#msg').textContent()).includes(text), 20000);
+
+  net.state = 'down'; // while the app is open
+  await message('out of date');
+  net.state = 'up';
+  await until(async () => (await page.locator('#msg').textContent()) === '', 20000);
+
+  net.state = 'broken';
+  await page.reload();
+  await page.locator('#b-b3').waitFor();
+  assert.ok(!(await page.evaluate(async () => (await caches.match('/')).text())).includes('Bad gateway'));
+
+  // slow: the kept page shows soon, and the new one is still kept for the next time
+  await page.evaluate(async () => { const c = await caches.open('daily'), r = await c.match('/'); await c.put('/', new Response((await r.text()) + '<!--old-->', { headers: r.headers })); });
+  net.state = 'slow';
+  const began = Date.now();
+  await page.reload({ waitUntil: 'commit' });
+  await page.locator('#b-b3').waitFor();
+  assert.ok(Date.now() - began < 4500, 'took ' + (Date.now() - began));
+  await until(() => page.evaluate(async () => !(await (await caches.match('/')).text()).includes('<!--old-->')), 20000);
 });
 
 test('a new version is used at the next open', async t => {

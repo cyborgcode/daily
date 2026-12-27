@@ -1,13 +1,15 @@
-// Keeps the shell of the page so that it opens offline. Pages come from the network first, so a new
-// version shows at the next open. Nothing from /api, sign-in, consent or another site is touched.
+// Keeps the shell of the page so that it opens offline, on a weak connection and when the server is
+// down. Pages come from the network first, so a new version shows at the next open. Nothing from
+// /api, sign-in, consent or another site is touched.
 const CACHE = 'daily';
 const ICONS = ['/manifest.webmanifest', '/favicon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png', '/apple-touch-icon-dark.png', '/logo-light.svg', '/logo-dark.svg'];
-const WAIT = 5000;
+const WAIT = 2000;
 
 const parts = (text, find) => [...new Set([...text.matchAll(find)].map(m => m[1]))];
 
 // Stores a page only once everything it needs is stored, then drops the files of older versions.
 async function keep(page) {
+  if (!page.ok || page.redirected) throw new Error('Not the page');
   const cache = await caches.open(CACHE);
   const html = await page.clone().text();
   const wanted = new Set(ICONS);
@@ -52,12 +54,12 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   if (e.request.mode === 'navigate') {
     if (url.pathname !== '/') return;
-    const fresh = fetch(e.request).then(res => {
-      if (res.ok && !res.redirected) e.waitUntil(keep(res.clone()).catch(() => {}));
-      return res;
-    });
+    const fresh = fetch(e.request);
+    // also when the kept page was shown because this one came late
+    e.waitUntil(fresh.then(res => keep(res.clone())).catch(() => {}));
+    const good = fresh.then(res => (res.status < 500 ? res : Promise.reject(new Error('The server is down'))));
     const late = new Promise((_, no) => setTimeout(no, WAIT));
-    e.respondWith(Promise.race([fresh, late]).catch(async () => (await caches.match('/')) ?? fresh));
+    e.respondWith(Promise.race([good, late]).catch(async () => (await caches.match('/')) ?? fresh));
     return;
   }
   if (url.pathname.startsWith('/_next/static/') || ICONS.includes(url.pathname)) {
