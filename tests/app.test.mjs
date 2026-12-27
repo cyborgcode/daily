@@ -103,6 +103,144 @@ for (const scheme of ['light', 'dark']) test(`every gesture, ${scheme}`, async t
   assert.deepEqual(errors, []);
 });
 
+for (const scheme of ['light', 'dark']) test(`scissors and longer blocks, ${scheme}`, async t => {
+  const block = (id, brick, title, start, mins, more = {}) => ({ collection: 'placed', id, data: { brick, title, section: 'Studies', color: 'yellow', date: today, start, mins, planned: mins, done: false, at: '2026-01-01T00:00:00.000Z', ...more } });
+  const brick = (id, title, mins, more = {}) => ({ collection: 'bricks', id, data: { title, section: 'Studies', mins, color: 'yellow', once: true, order: 1, by: 'me', ...more } });
+  await reset(sb, [
+    brick('one', 'Essay', 90, { due: today }), block('p-one', 'one', 'Essay', 600, 90),
+    brick('rep', 'Reading', 60, { once: false, perWeek: 3 }), block('p-rep', 'rep', 'Reading', 720, 60),
+    { collection: 'courses', id: 'c', data: { title: 'Algebra', order: 1, section: 'Studies' } },
+    { collection: 'rows', id: 'r', data: { course: 'c', title: 'Sheet 1', mins: 120, left: 120, order: 1 } },
+    brick('today-r', 'Algebra Sheet 1', 60, { by: 'list', row: 'r' }), block('p-row', 'today-r', 'Algebra Sheet 1', 810, 60),
+    block('p-low', 'gone', 'Tiny', 900, 15), block('p-done', 'gone', 'Finished', 930, 60, { done: true }),
+    { collection: 'fixed', id: 'f', data: { title: 'Lecture', date: today, start: 1020, mins: 60 } },
+  ]);
+  const ctx = await phone(browser, scheme);
+  t.after(() => ctx.close());
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.goto(APP);
+  await enter(page);
+  await page.locator('#p-p-one').waitFor();
+  await page.waitForLoadState('networkidle');
+  const hand = await finger(page);
+  const docs = async c => Object.fromEntries((await sb.from('docs').select('id,data').eq('collection', c)).data.map(d => [d.id, d.data]));
+  const pieces = async title => Object.entries(await docs('placed')).map(([id, d]) => ({ id, ...d })).filter(p => p.title === title).sort((a, b) => a.start - b.start);
+  const shape = ps => ps.map(p => [p.start, p.mins]);
+  const show = async start => { await page.locator('#scroll').evaluate((e, top) => { e.scrollTop = top; }, (start - 360 - 60) * 1.6); await page.waitForTimeout(100); };
+  const at = async m => { const b = await page.locator('#lane').boundingBox(); return { x: b.x + 110, y: b.y + (m - 360) * 1.6 }; };
+  const scissors = page.locator('#cut');
+  const snip = async m => { const to = await at(m); await hand.drag(await middle(scissors), { x: to.x, y: to.y + 44 }, 0); }; // they cut above the finger
+  const idle = () => until(() => page.evaluate(() => localStorage.getItem('out') === '{}'));
+
+  // drag the scissors onto a block: the line and its time show on the way, and letting go cuts
+  await show(600);
+  const cdp = await ctx.newCDPSession(page), from = await middle(scissors), to = await at(632);
+  const send = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [p] : [] });
+  await send('touchStart', from);
+  for (let i = 1; i <= 8; i++) await send('touchMove', { x: from.x + (to.x - from.x) * i / 8, y: from.y + (to.y + 44 - from.y) * i / 8 });
+  await page.locator('#slot.line', { hasText: '10:30 AM' }).waitFor();
+  await page.screenshot({ path: `test-results/scissors-${scheme}.png` });
+  await send('touchEnd');
+  await page.waitForTimeout(400);
+  await idle();
+  let e = await pieces('Essay');
+  assert.deepEqual(shape(e), [[600, 30], [630, 60]]);
+  let b = await docs('bricks');
+  assert.notEqual(e[0].brick, e[1].brick);
+  assert.deepEqual([b[e[0].brick].mins, b[e[1].brick].mins, b[e[1].brick].due], [30, 60, today]);
+
+  // one piece done doesn't finish the other
+  await page.locator('#p-' + e[0].id).tap();
+  await page.getByRole('button', { name: 'Done', exact: true }).tap();
+  await idle();
+  b = await docs('bricks');
+  assert.deepEqual([b[e[0].brick].done, !!b[e[1].brick].done], [true, false]);
+  assert.equal(await page.locator('#g-' + e[0].id).count(), 0, 'a finished block has no handle');
+  // and the other goes back in the box with its own length
+  await page.locator('#p-' + e[1].id).tap();
+  await page.getByRole('button', { name: 'Put back' }).tap();
+  assert.match(await page.locator('#tray .brick', { hasText: 'Essay' }).textContent(), /1 h/);
+  await page.locator('#undo').tap();
+  await page.locator('#undo').tap();
+  await page.locator('#undo').tap(); // the cut itself
+  await idle();
+  assert.deepEqual(shape(await pieces('Essay')), [[600, 90]]);
+  assert.deepEqual(Object.keys(await docs('bricks')).sort(), ['one', 'rep', 'today-r']);
+
+  // tap the scissors, then the block. A block that repeats still counts once this week
+  await show(720);
+  await scissors.tap();
+  assert.equal(await scissors.getAttribute('aria-pressed'), 'true');
+  const spot = await at(748);
+  await page.waitForTimeout(400);
+  await page.touchscreen.tap(spot.x, spot.y);
+  await idle();
+  e = await pieces('Reading');
+  assert.deepEqual(shape(e), [[720, 30], [750, 30]]);
+  assert.equal(e[0].brick, e[1].brick);
+  assert.match(await page.locator('#b-rep').textContent(), /1 of 3 this week/);
+  assert.equal(await scissors.getAttribute('aria-pressed'), 'false');
+
+  // a piece of a file takes only its own length off the time left
+  await show(810);
+  await snip(825);
+  await idle();
+  e = await pieces('Algebra Sheet 1');
+  assert.deepEqual(shape(e), [[810, 15], [825, 45]]);
+  await page.locator('#p-' + e[1].id).tap();
+  await page.getByRole('button', { name: 'Done', exact: true }).tap();
+  await idle();
+  assert.equal((await docs('rows')).r.left, 75);
+  assert.equal((await pieces('Algebra Sheet 1'))[0].done, false);
+
+  // too short, done, a calendar event, or beside the blocks: nothing changes
+  const before = JSON.stringify(await docs('placed'));
+  await show(900);
+  await snip(907);
+  await page.locator('#toast', { hasText: 'Too short to cut' }).waitFor();
+  await snip(960);
+  await page.locator('#toast', { hasText: 'Already done' }).waitFor();
+  await snip(1050);
+  await snip(1110);
+  await page.waitForTimeout(300);
+  assert.equal(JSON.stringify(await docs('placed')), before);
+
+  // the handle: pull it down for more time, up to what comes next, or tap it for 15 minutes
+  const grip = id => page.locator('#g-' + id);
+  await show(660); // clear of the message at the bottom
+  let g = await middle(grip('p-one'));
+  await hand.drag(g, { x: g.x, y: g.y + 15 * 1.6 }, 0);
+  await idle();
+  assert.deepEqual(shape(await pieces('Essay')), [[600, 105]]);
+  g = await middle(grip('p-one'));
+  await hand.drag(g, { x: g.x, y: g.y + 60 * 1.6 }, 0);
+  await idle();
+  assert.deepEqual(shape(await pieces('Essay')), [[600, 120]], 'up to the next block');
+  await grip('p-one').tap();
+  await page.locator('#toast', { hasText: 'Reading comes right after it' }).waitFor();
+  g = await middle(grip('p-one'));
+  await hand.drag(g, { x: g.x, y: g.y - 60 }, 0);
+  assert.deepEqual(shape(await pieces('Essay')), [[600, 120]], 'never shorter');
+  await page.screenshot({ path: `test-results/blocks-${scheme}.png` });
+  await show(900);
+  await page.waitForTimeout(400);
+  await grip('p-low').tap();
+  await idle();
+  assert.deepEqual(shape(await pieces('Tiny')), [[900, 30]]);
+
+  // with the keyboard
+  await page.waitForTimeout(400);
+  await page.locator('#cut').focus();
+  await page.keyboard.press('Enter');
+  await page.locator('#p-p-one').focus();
+  await page.keyboard.press('Enter');
+  await idle();
+  assert.deepEqual(shape(await pieces('Essay')), [[600, 60], [660, 60]]);
+  assert.deepEqual(errors, []);
+});
+
 test('offline: opens, keeps a change, sends it later', async t => {
   await reset(sb);
   const ctx = await phone(browser);

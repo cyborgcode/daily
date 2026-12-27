@@ -12,7 +12,7 @@ const mins=t=>{const[h,m]=t.split(':').map(Number);return h*60+m},hhmm=m=>pad(Ma
 let left=false; // signed out: nothing may be written back here
 const store=(k,v)=>{if(left&&v!==undefined)return;try{if(v===undefined)return JSON.parse(localStorage.getItem(k));localStorage.setItem(k,JSON.stringify(v))}catch{return null}};
 
-let day=today(),aim=null,drag=null,press=null,late=false,dirty=false,moved=0,tab=store('tab')==='list'?'list':'blocks',sheet=null,busy=false,ready=false;
+let day=today(),aim=null,cutting=false,drag=null,press=null,late=false,dirty=false,moved=0,tab=store('tab')==='list'?'list':'blocks',sheet=null,busy=false,ready=false;
 const base={bricks:{},placed:{},fixed:{},courses:{},rows:{},deadlines:{},today:{},...store('base')},out=store('out')||{},undo=[];
 ready=Object.keys(base.bricks).length>0;
 
@@ -54,6 +54,19 @@ const mint=k=>k+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 function place(b,start){commit([['placed/'+mint('p'),{brick:b.id,title:b.title,section:secOf(b),color:b.color||'yellow',date:day,start,mins:b.mins,planned:b.mins,done:false,at:new Date().toISOString()}]],b.title+' at '+clock(start));aim=null;draw()}
 function shift(p,start,date=p.date,m=p.mins){commit([['placed/'+p.id,{...clean(p),start,date,mins:m,at:new Date().toISOString()}]],p.title+' at '+clock(start))}
 function putBack(p){commit([['placed/'+p.id,null]],p.title+' is back in the box')}
+// Where the scissors cut a block when held at minute m, or why they can't.
+const cutAt=(p,m)=>p.done?'Already done':p.mins<30?'Too short to cut':Math.min(Math.max(A+Math.round((m-A)/SNAP)*SNAP,p.start+15),p.start+p.mins-15);
+function cut(p,m){ // both pieces stay in the day. A task that is used once becomes two, so that each piece is ticked or put back by itself
+ cutting=false;const c=cutAt(p,m);if(typeof c==='string'){draw();return toast(c)}
+ const b=all('bricks')[p.brick],two=b?.once&&!b.row,nb=two?mint('b'):p.brick,a=c-p.start,z=p.mins-a,x={...clean(p),at:new Date().toISOString()};
+ commit([['placed/'+p.id,{...x,mins:a,planned:a}],['placed/'+mint('p'),{...x,brick:nb,start:c,mins:z,planned:z,...(!two&&{part:p.part||p.id})}],
+  ...(two?[['bricks/'+p.brick,{...b,mins:a}],['bricks/'+nb,{...b,mins:z}]]:[])],p.title+' is cut at '+clock(c))}
+const after=p=>[...onDay('fixed',day),...onDay('placed',day)].filter(x=>x.id!==p.id&&x.start>=p.start+p.mins).sort((a,b)=>a.start-b.start)[0];
+const most=p=>Math.max(p.start+p.mins,Math.min(after(p)?.start??Z,Z,p.start+480)); // the latest it can end
+function extend(p,to){const n=after(p),end=p.start+p.mins;
+ if(most(p)===end){draw();return toast(n?.start===end?n.title+' comes right after it':'It can’t get longer')}
+ to=Math.min(to,most(p));if(to<=end)return draw();
+ commit([['placed/'+p.id,{...clean(p),mins:to-p.start,at:new Date().toISOString()}]],p.title+' now ends at '+clock(to))}
 function tick(p){const now=today(),b=all('bricks')[p.brick],r=b?.row&&all('rows')[b.row],at=new Date().toISOString();
  if(r)return tickPart(p,b.row,r,now,at);
  const ops=[['placed/'+p.id,{...clean(p),done:!p.done,at}]];
@@ -80,7 +93,7 @@ const inner=(t,s)=>`<span><b>${esc(t)}</b>${s?`<small>${esc(s)}</small>`:''}</sp
 const box=x=>`top:${(x.start-A)*PX}px;height:${x.mins*PX-1}px`;
 const dueLine=d=>{const n=days(today(),d);return n<0?'was due '+short(d):'due '+short(d)};
 function trayList(){const now=today(),pl=list('placed'),mon=monday(day),sun=plus(mon,6);
- return list('bricks').filter(b=>!b.done&&!(b.once&&pl.some(p=>p.brick===b.id&&(p.done?!b.row:p.date>=now)))).map(b=>({...b,mins:Math.max(5,num(b.mins,30)),used:pl.filter(p=>p.brick===b.id&&p.date>=mon&&p.date<=sun).length})).sort((a,b)=>String(a.due||'9').localeCompare(b.due||'9')||num(a.order,99)-num(b.order,99)||String(a.title).localeCompare(b.title))}
+ return list('bricks').filter(b=>!b.done&&!(b.once&&pl.some(p=>p.brick===b.id&&(p.done?!b.row:p.date>=now)))).map(b=>({...b,mins:Math.max(5,num(b.mins,30)),used:new Set(pl.filter(p=>p.brick===b.id&&p.date>=mon&&p.date<=sun).map(p=>p.part||p.id)).size})).sort((a,b)=>String(a.due||'9').localeCompare(b.due||'9')||num(a.order,99)-num(b.order,99)||String(a.title).localeCompare(b.title))}
 function draw(){
  if(drag||press){dirty=true;return}dirty=false;
  const now=today(),pl=onDay('placed',day),fx=onDay('fixed',day).filter(x=>x.start+x.mins>A),mon=monday(day),keep=document.activeElement?.id;
@@ -92,6 +105,7 @@ function draw(){
   return `<button id="d${i}" data-day="${d}" class="${d===now?'today':''}" ${d===day?'aria-current="date"':''} aria-label="${fmt(d,{weekday:'long',day:'numeric',month:'long'})}, ${n.length} blocks">${fmt(d,{weekday:'short'})}<b>${at(d).getDate()}</b><i>${n.slice(0,4).map(p=>`<s class="${COL[p.color]||'y'}"></s>`).join('')}</i></button>`}).join('')+`<button class="nav" id="next" data-day="${plus(day,7)}" aria-label="Week after">›</button>`;
  $('lane').innerHTML=fx.map(x=>{const s=Math.max(A,x.start);return `<div class="fixed" style="${box({start:s,mins:x.start+x.mins-s})}"><b>${esc(x.title)}</b>${x.mins>=30?`<small>${clock(x.start)} to ${clock(x.start+x.mins)}</small>`:''}</div>`}).join('')
  +pl.map((p,i)=>`<button class="brick ${COL[p.color]||'y'}${p.done?' done':''}${p.mins<30?' low':''}" id="p-${esc(p.id)}" data-placed="${esc(p.id)}" style="${box(p)};z-index:${1000-i}" aria-label="${esc(p.title)}, ${clock(p.start)} to ${clock(p.start+p.mins)}${p.done?', done':''}">${inner(p.title,p.mins>=30?`${clock(p.start)} to ${clock(p.start+p.mins)}`:'')}</button>`).join('')
+ +pl.filter(p=>!p.done).map(p=>`<button class="grow ${COL[p.color]||'y'}" id="g-${esc(p.id)}" data-grow="${esc(p.id)}" style="top:${(p.start+p.mins-A)*PX-23}px" aria-label="Extend ${esc(p.title)}"><i><svg viewBox="0 0 20 12" aria-hidden="true"><path d="M5 3.5 10 8.5 15 3.5"/></svg></i></button>`).join('')
  +(day===now?'<div id="now"></div>':'');
  const tr=trayList();if(aim&&!tr.some(b=>b.id===aim))aim=null;
  const left=$('tray').scrollLeft;
@@ -99,6 +113,7 @@ function draw(){
  $('tray').scrollLeft=left;
  const a=tr.find(b=>b.id===aim);$('rest').hidden=!!a;$('aimed').hidden=!a;$('plate').classList.toggle('aim',!!a);
  if(a)$('aimtext').textContent='Tap a time for it';
+ $('h-box').textContent=cutting?'Tap where to cut':'Your blocks';$('cut').setAttribute('aria-pressed',cutting);$('plate').classList.toggle('cut',cutting);
  nowLine();if(tab==='list')drawList();if(keep)$(keep)?.focus({preventScroll:true})}
 function nowLine(){const n=new Date(),m=n.getHours()*60+n.getMinutes(),e=$('now');if(e){e.style.top=(m-A)*PX+'px';e.hidden=m<A}}
 function look(){const f=onDay('placed',day)[0],n=new Date();$('scroll').scrollTop=((day===today()?Math.min(n.getHours()*60+n.getMinutes(),Z-120):f?f.start:540)-A-45)*PX}
@@ -108,7 +123,8 @@ $('hours').innerHTML=Array.from({length:19},(_,i)=>`<div class="h" style="top:${
 /* ---------- dragging: mouse moves at once; touch lifts after a short hold, or straight away when pulled up out of the box ---------- */
 const item=el=>el.dataset.brick?{from:'box',x:trayList().find(b=>b.id===el.dataset.brick)}:{from:'plate',x:onDay('placed',day).find(p=>p.id===el.dataset.placed)};
 document.addEventListener('pointerdown',e=>{
- if(drag||press||e.button||!e.isPrimary)return;const el=e.target.closest('[data-brick],[data-placed]');if(!el)return;
+ if(drag||press||e.button||!e.isPrimary)return;if(e.target.closest('[data-grow],#cut'))return grab(e);
+ const el=e.target.closest('[data-brick],[data-placed]');if(!el||cutting&&el.dataset.placed)return;
  moved=0;const it=item(el);if(!it.x)return;
  press={...it,el,pid:e.pointerId,touch:e.pointerType!=='mouse',x0:e.clientX,y0:e.clientY,px:e.clientX,py:e.clientY};
  if(press.touch)press.timer=setTimeout(lift,230)});
@@ -120,7 +136,32 @@ function lift(){
  p.el.classList.add('up');aim=null;
  drag={...p,g,gx:p.from==='box'?w/2:p.x0-r.left,gy:p.from==='box'?Math.min(h/2,32)+(p.touch?22:0):p.y0-r.top,inside:p.from==='plate',start:null};
  navigator.vibrate?.(8);move(p.px,p.py);requestAnimationFrame(edge)}
+function grab(e){ // the scissors, or the handle that makes a block longer: these move at once
+ const g=e.target.closest('[data-grow]'),x=g&&onDay('placed',day).find(p=>p.id===g.dataset.grow);if(g&&!x)return;moved=0;
+ drag={tool:g?'grow':'cut',x,pid:e.pointerId,x0:e.clientX,y0:e.clientY,px:e.clientX,py:e.clientY,inside:!!g,up:e.pointerType==='mouse'?0:44,
+  gy:g?e.clientY-$('lane').getBoundingClientRect().top-(x.start+x.mins-A)*PX:0};
+ requestAnimationFrame(edge)}
+const mark=(top,h,text,no)=>{let s=$('slot');if(!s){s=document.createElement('div');s.id='slot';s.append(document.createElement('b'));$('lane').append(s)}
+ s.className=(h?'':'line')+(no?' no':'');s.style.top=top+'px';s.style.height=h+'px';s.firstChild.textContent=text};
+function moveTool(x,y){
+ const d=drag;d.px=x;d.py=y;if(!d.on&&Math.hypot(x-d.x0,y-d.y0)<6)return;d.on=true;
+ const top=$('lane').getBoundingClientRect().top;
+ if(d.tool==='grow'){const end=d.x.start+d.x.mins;d.to=Math.min(most(d.x),Math.max(end,A+Math.round((y-d.gy-top)/PX/SNAP)*SNAP));
+  if(d.to>end)mark((end-A)*PX,(d.to-end)*PX-1,clock(d.to));else $('slot')?.remove();return}
+ if(!d.g){d.g=$('cut').firstElementChild.cloneNode(true);d.g.id='snip';document.body.append(d.g);aim=null;navigator.vibrate?.(8)}
+ y-=d.up;d.g.style.left=x+'px';d.g.style.top=y+'px'; // above the finger, so that the line can be seen
+ const s=$('scroll').getBoundingClientRect(),over=x>=s.left&&x<=s.right&&y>=s.top&&y<=s.bottom,m=A+(y-top)/PX;if(over&&d.py<s.bottom-70)d.inside=true;
+ d.m=m;d.x=over?onDay('placed',day).find(p=>m>=p.start&&m<p.start+p.mins):null;
+ if(!d.x)return $('slot')?.remove();
+ const c=cutAt(d.x,m),no=typeof c==='string';mark(((no?d.x.start+d.x.mins/2:c)-A)*PX,0,no?c:clock(c),no)}
+function endTool(d,ok){
+ moved=Date.now();d.g?.remove();$('slot')?.remove();
+ if(ok&&d.tool==='grow')return extend(d.x,d.on?d.to:d.x.start+d.x.mins+15);
+ if(ok&&!d.on){cutting=!cutting;return draw()}
+ if(ok&&d.x)return cut(d.x,d.m);
+ draw()}
 function move(x,y){
+ if(drag.tool)return moveTool(x,y);
  const d=drag;d.px=x;d.py=y;d.g.style.left=x-d.gx+'px';d.g.style.top=y-d.gy+'px';
  const s=$('scroll').getBoundingClientRect(),b=$('box').getBoundingClientRect(),over=x>=s.left&&x<=s.right&&y>=s.top&&y<=s.bottom;
  d.back=d.from==='plate'&&x>=b.left&&x<=b.right&&y>=b.top&&y<=b.bottom;$('box').classList.toggle('back',d.back);
@@ -136,7 +177,7 @@ function edge(){ // scroll the day while a block is held near its top or bottom
  if(v){const was=s.scrollTop;s.scrollTop+=Math.max(-14,Math.min(14,v));if(s.scrollTop!==was)move(drag.px,drag.py)}
  requestAnimationFrame(edge)}
 function end(ok){
- clearTimeout(press?.timer);press=null;const d=drag;drag=null;
+ clearTimeout(press?.timer);press=null;const d=drag;drag=null;if(d?.tool)return endTool(d,ok);
  if(d){moved=Date.now();d.g.remove();$('slot')?.remove();$('box').classList.remove('back');d.el.classList.remove('up');
   if(ok&&Math.hypot(d.px-d.x0,d.py-d.y0)<6){if(d.from==='box'){aim=d.x.id;return draw()}draw();return open({kind:'placed',id:d.x.id})} // a slow tap is still a tap
   if(ok&&d.back)return putBack(d.x);
@@ -158,7 +199,10 @@ document.addEventListener('contextmenu',e=>{if(e.target.closest('.brick'))e.prev
 /* ---------- taps ---------- */
 document.addEventListener('click',e=>{
  if(Date.now()-moved<350)return;const t=e.target,b=t.closest('button');
- if(b?.dataset.brick){aim=aim===b.dataset.brick?null:b.dataset.brick;draw();return}
+ if(b?.id==='cut'){cutting=!cutting;return draw()} // from the keyboard
+ if(b?.dataset.grow){const p=onDay('placed',day).find(p=>p.id===b.dataset.grow);return p&&extend(p,p.start+p.mins+15)}
+ if(b?.dataset.brick){cutting=false;aim=aim===b.dataset.brick?null:b.dataset.brick;draw();return}
+ if(b?.dataset.placed&&cutting){const p=onDay('placed',day).find(p=>p.id===b.dataset.placed);return p&&cut(p,e.detail?A+(e.clientY-$('lane').getBoundingClientRect().top)/PX:p.start+p.mins/2)}
  if(b?.dataset.placed)return open({kind:'placed',id:b.dataset.placed});
  if(b?.dataset.day)return go(b.dataset.day);
  if(aim&&t.closest('#plate')){const x=trayList().find(k=>k.id===aim),want=A+Math.floor((e.clientY-$('lane').getBoundingClientRect().top)/PX/SNAP)*SNAP,s=fit(day,Math.min(Math.max(want,A),Z-x.mins),x.mins,null,x.mins+45);
@@ -273,7 +317,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('#list button,#ta
 let spot=null,side=0;
 function show(t){ // switch tabs; the day keeps its place, and the notes at the bottom follow
  if(document.body.dataset.tab==='blocks'){spot=$('scroll').scrollTop;side=$('tray').scrollLeft}
- tab=t;store('tab',t);aim=null;document.body.dataset.tab=t;const L=t==='list';
+ tab=t;store('tab',t);aim=null;cutting=false;document.body.dataset.tab=t;const L=t==='list';
  for(const b of $('tabs').children)b.dataset.tab===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
  $('toast').hidden=true;if(L)$('foot').append($('toast'),$('msg'));else{$('box').prepend($('toast'));$('tray').before($('msg'))}
  draw();if(!L){if(spot===null)look();else $('scroll').scrollTop=spot;$('tray').scrollLeft=side}}

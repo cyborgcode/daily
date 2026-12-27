@@ -96,7 +96,7 @@ export async function finger(page) {
     },
   };
 }
-export const middle = async loc => { const b = await loc.boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+export const middle = async loc => { const b = await until(() => loc.boundingBox()); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
 export async function until(what, ms = 8000) {
   const end = Date.now() + ms;
   for (;;) {
