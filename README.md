@@ -18,6 +18,7 @@ A private day planner that installs on the phone, with its own MCP server. One p
 | `lib/mcp.ts`, `lib/schemas.ts` | The MCP tools and their schemas |
 | `lib/oauth.ts`, `app/api/oauth`, `app/api/consent` | The small OAuth 2.1 server for clients: PKCE, codes that work once, refresh tokens that change |
 | `supabase/migrations` | The table, row level security, `write_docs`, `import_all`, and what a connected client may never write |
+| `lib/update.ts` | Loads the page again when the server has a newer version |
 | `public/sw.js` | Opens the app offline, on a weak connection and when the server is down. Pages come from the network first |
 
 The MCP route reaches the database with a key of its own, made from `DATA_KEY`. The rules for clients are a trigger in the database, and it applies them to whatever comes with that key.

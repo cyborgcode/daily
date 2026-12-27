@@ -412,6 +412,38 @@ test('a new version is used at the next open', async t => {
   await until(() => page.evaluate(async () => !(await caches.match('/_next/static/old.js')) && !(await (await caches.match('/')).text()).includes('old</h1>')));
 });
 
+test('an open app takes a new version when it comes back into view', async t => {
+  await reset(sb);
+  const net = await connection();
+  const ctx = await phone(browser);
+  t.after(async () => { await ctx.close(); net.close(); });
+  const page = await ctx.newPage();
+  await page.goto(net.url);
+  await enter(page);
+  await page.locator('#b-b3').waitFor();
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await until(() => page.evaluate(async () => !!(await caches.match('/')) && !!navigator.serviceWorker.controller));
+  let loads = 0;
+  page.on('load', () => loads++);
+  const view = hidden => page.evaluate(h => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => h }); document.dispatchEvent(new Event('visibilitychange')); }, hidden);
+  await page.evaluate(async () => { const c = await caches.open('daily'), r = await c.match('/'); await c.put('/', new Response((await r.text()) + '<!--old-->', { headers: r.headers })); });
+
+  // in use: nothing happens under the finger
+  await page.locator('#title').tap();
+  net.version = 'newer';
+  await page.waitForTimeout(5500);
+  assert.equal(loads, 0);
+  // away and back: the new one, kept for offline as well
+  await view(true);
+  await view(false);
+  await until(() => loads === 1);
+  await page.locator('#b-b3').waitFor();
+  assert.ok(!(await page.evaluate(async () => (await caches.match('/')).text())).includes('<!--old-->'));
+  // the page here is still the local one, so this also shows that it doesn't go round and round
+  await page.waitForTimeout(5500);
+  assert.equal(loads, 1);
+});
+
 test('nobody else reads or writes', async t => {
   await reset(sb);
   // an account at Supabase, which anyone may make there

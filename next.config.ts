@@ -15,6 +15,7 @@ const csp = [
 ].join('; ');
 
 const config: NextConfig = {
+  env: { APP_VERSION: process.env.VERCEL_GIT_COMMIT_SHA ?? 'local' }, // built into the page and the server
   poweredByHeader: false,
   devIndicators: false,
   headers: async () => [

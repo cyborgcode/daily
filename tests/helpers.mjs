@@ -63,7 +63,7 @@ export async function connection() {
     if (c.state === 'slow') await new Promise(ok => setTimeout(ok, 5000));
     if (r.destroyed) return;
     const up = request(APP + q.url, { method: q.method, headers: c.cookies({ ...q.headers, host: new URL(APP).host }) }, a => {
-      r.writeHead(a.statusCode, c.cookies({ ...a.headers }));
+      r.writeHead(a.statusCode, c.cookies({ ...a.headers, ...(c.version && a.headers['x-app-version'] && { 'x-app-version': c.version }) }));
       a.pipe(r);
     }).on('error', () => r.destroy());
     r.on('close', () => up.destroy());

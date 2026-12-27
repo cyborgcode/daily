@@ -1,4 +1,5 @@
 import { end } from './client';
+import { newest } from './update';
 
 // The part of a document store that the page calls, on top of /api/docs.
 type Data = Record<string, unknown>;
@@ -28,6 +29,7 @@ export function openDb() {
       ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(what) }),
     });
     if (res.status === 401) end();
+    newest(res.headers.get('X-App-Version'));
     if (!res.ok) throw new Error('The server answered ' + res.status);
     return res.json();
   }

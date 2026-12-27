@@ -8,7 +8,7 @@ const Key = z.strictObject({ collection, id: docId });
 const Doc = Key.extend({ data: z.record(z.string(), z.unknown()) });
 
 async function serve(req: Request, run: (db: ReturnType<typeof database>) => Promise<unknown>) {
-  const headers: Record<string, string> = { 'Cache-Control': 'no-store' };
+  const headers: Record<string, string> = { 'Cache-Control': 'no-store', 'X-App-Version': process.env.APP_VERSION! };
   try {
     const who = await session(req);
     if (!who) return Response.json({ error: 'Sign in first.' }, { status: 401, headers });

@@ -2,6 +2,7 @@
 import { useEffect } from 'react';
 import { signedIn, signOut } from '../lib/client';
 import { openDb } from '../lib/db';
+import { watch } from '../lib/update';
 import { start } from '../page/daily.js';
 
 let started = false; // React may run an effect twice, the page's script must run once
@@ -14,6 +15,7 @@ export function Start() {
       location.replace('/signin');
       return;
     }
+    watch();
     start(openDb(), signOut, localStorage.getItem('backup') ?? '');
     if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
       void navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });

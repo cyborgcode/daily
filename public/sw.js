@@ -49,6 +49,12 @@ self.addEventListener('install', e => {
 });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 
+// The page asks for this when the server has a newer version
+self.addEventListener('message', e => {
+  if (e.data !== 'update') return;
+  e.waitUntil(fetch('/', { cache: 'reload' }).then(keep).then(() => e.ports[0].postMessage(true), () => e.ports[0].postMessage(false)));
+});
+
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
