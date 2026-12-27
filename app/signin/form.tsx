@@ -41,6 +41,7 @@ export function SignIn() {
       if (error || !data.session) return error && !error.status ? 'No connection. Try again.' : 'That code is wrong or too old.';
       const res = await fetch('/api/session', { method: 'POST', headers: { Authorization: `Bearer ${data.session.access_token}` } });
       if (!res.ok) return signOut();
+      localStorage.setItem('backup', (await res.json()).backup);
       if (localStorage.getItem('owner') !== data.session.user.id) {
         for (const k of ['base', 'out', 'opened', 'tab']) localStorage.removeItem(k);
         localStorage.setItem('owner', data.session.user.id);

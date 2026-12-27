@@ -1,7 +1,7 @@
 // Needs the local stack, the app on port 3000 and the two test users, see README.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { APP, finger, get, launch, middle, phone, plus, reset, sample, session, signIn, today, until } from './helpers.mjs';
+import { admin, APP, finger, get, launch, middle, phone, plus, reset, sample, session, signIn, stranger, today, until, users } from './helpers.mjs';
 
 let browser, sb;
 before(async () => { browser = await launch(); sb = await session('owner@example.com'); });
@@ -150,6 +150,20 @@ test('a new version is used at the next open', async t => {
 
 test('a second user reads and writes nothing', async t => {
   await reset(sb);
+  // The right password of the owner opens nothing either
+  const { owner } = await users();
+  const password = crypto.randomUUID();
+  await admin.auth.admin.updateUserById(owner, { password });
+  const typed = stranger();
+  const { data: { session: s } } = await typed.auth.signInWithPassword({ email: 'owner@example.com', password });
+  assert.ok(s, 'the sign-in server takes it');
+  assert.equal((await typed.from('docs').select()).data.length, 0);
+  assert.ok((await typed.from('docs').insert({ collection: 'bricks', id: 'pw', data: {} })).error);
+  assert.equal((await fetch(APP + '/api/session', { method: 'POST', headers: { Authorization: `Bearer ${s.access_token}` } })).status, 403);
+  await typed.auth.refreshSession();
+  assert.equal((await typed.from('docs').select()).data.length, 0, 'also after a refresh');
+  sb = await session('owner@example.com'); // the new password ended the old session
+
   const other = await session('other@example.com');
   assert.deepEqual((await other.from('docs').select('*')).data, []);
   const { data: { user } } = await sb.auth.getUser();
@@ -157,7 +171,6 @@ test('a second user reads and writes nothing', async t => {
   await other.from('docs').update({ data: {} }).eq('id', 'b1');
   await other.from('docs').delete().eq('id', 'b1');
   assert.equal((await get(sb, 'bricks', 'b1')).data.title, 'Read chapter 4');
-  const { stranger } = await import('./helpers.mjs');
   const anon = stranger();
   assert.ok((await anon.from('docs').select('*')).error, 'the public key alone is refused');
   assert.ok((await anon.from('docs').insert({ collection: 'bricks', id: 'x', data: {} })).error);

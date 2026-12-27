@@ -15,6 +15,8 @@ export async function verify(token: string, from: 'app' | 'client') {
   });
   const client = typeof payload.client_id === 'string' && payload.client_id ? payload.client_id : null;
   if (payload.sub !== env.owner || payload.role !== 'authenticated') throw new Error('Not the owner');
+  // The emailed code is the only way in, the database holds to this too
+  if (Array.isArray(payload.amr) && payload.amr.some(a => a?.method === 'password')) throw new Error('Signed in with a password');
   if ((from === 'client') !== (client !== null)) throw new Error('Wrong kind of token');
   return { client, expiresAt: payload.exp! };
 }

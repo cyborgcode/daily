@@ -23,7 +23,7 @@ The rules for connected clients are a trigger in the database, so they also hold
 
 1. **Supabase**: apply `supabase/migrations`. Then in the dashboard, under Authentication:
    - Sign In / Providers: turn off "Allow new users to sign up". Email stays on.
-   - Users: add the one user, confirmed. Its id is `OWNER_USER_ID`.
+   - Users: add the one user, confirmed, with a long random password. The app and the database refuse sessions made with a password. Its id is `OWNER_USER_ID`.
    - URL Configuration: the Site URL is the app's URL.
    - Emails: put `supabase/templates/code.html` in the "Magic link or OTP" template.
    - OAuth Server: on, authorization path `/oauth/consent`, dynamic registration on.

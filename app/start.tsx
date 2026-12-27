@@ -15,7 +15,7 @@ export function Start() {
       return;
     }
     onEnded();
-    start(openDb(supabase()), signOut, process.env.NEXT_PUBLIC_BACKUP_URL);
+    start(openDb(supabase()), signOut, localStorage.getItem('backup') ?? '');
     if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
       void navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
     }
