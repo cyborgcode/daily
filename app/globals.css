@@ -47,7 +47,7 @@ header p{color:var(--soft);font-size:15px}
 .grow svg{width:18px;height:16px;fill:none;stroke:#1f2426;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 #cut{display:grid;place-items:center;touch-action:none;cursor:grab;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}#cut[aria-pressed=true]{background:var(--pick);color:var(--onpick)}
 .sc{stroke:light-dark(#16191a,#003865);fill:light-dark(#dcdcda,#80cbc4)}.sc .grip{fill:light-dark(#e85d5d,#f9c23c)}
-#cut svg{width:32px;height:32px;display:block}
+#cut svg{width:40px;height:40px;display:block}
 #snip{position:fixed;z-index:9;width:58px;height:58px;margin:-29px 0 0 -29px;filter:drop-shadow(0 5px 6px #0006);pointer-events:none}
 #plate.cut .brick{cursor:crosshair}#plate.cut .grow{display:none}
 #now{position:absolute;left:-8px;right:0;height:3px;background:var(--now);z-index:1500;pointer-events:none!important}#now::before{content:"";position:absolute;left:-5px;top:-4px;width:11px;height:11px;border-radius:50%;background:var(--now)}
