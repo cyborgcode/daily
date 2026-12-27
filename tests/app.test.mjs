@@ -326,7 +326,7 @@ for (const scheme of ['light', 'dark']) test(`thrown to the top, ${scheme}`, asy
   assert.deepEqual(errors, []);
 });
 
-test('the arrows open the Monday of the next and the last week', async t => {
+test('the week arrows: one day from the edge, a week from elsewhere', async t => {
   await reset(sb);
   const ctx = await phone(browser);
   t.after(() => ctx.close());
@@ -338,13 +338,11 @@ test('the arrows open the Monday of the next and the last week', async t => {
   const chosen = () => page.locator('#week [aria-current]').evaluate(e => [e.id, e.dataset.day]);
   const later = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
   const monday = await page.locator('#d0').getAttribute('data-day');
-  for (const from of [0, 2, 6]) {
+  for (const [from, arrow, to, days] of [[6, 'next', 0, 7], [0, 'prev', 6, -1], [2, 'next', 2, 9], [2, 'prev', 2, -5], [0, 'next', 0, 7], [6, 'prev', 6, -1]]) {
+    await page.locator('#jump').evaluate(b => b.click()); // back to today
     await page.locator('#d' + from).tap();
-    await page.locator('#next').tap();
-    assert.deepEqual(await chosen(), ['d0', later(monday, 7)], 'next, from day ' + from);
-    await page.locator('#d' + from).tap();
-    await page.locator('#prev').tap();
-    assert.deepEqual(await chosen(), ['d0', monday], 'back, from day ' + from);
+    await page.locator('#' + arrow).tap();
+    assert.deepEqual(await chosen(), ['d' + to, later(monday, days)], `${arrow} from day ${from}`);
   }
 });
 
