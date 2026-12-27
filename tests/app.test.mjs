@@ -433,9 +433,13 @@ test('an open app takes a new version when it comes back into view', async t => 
   net.version = 'newer';
   await page.waitForTimeout(5500);
   assert.equal(loads, 0);
-  // away and back: the new one, kept for offline as well
+  // away and back: the server is new and the page isn't yet, so it waits
   await view(true);
   await view(false);
+  await page.waitForTimeout(5500);
+  assert.equal(loads, 0);
+  // then the new one, kept for offline as well
+  net.page = 'newer';
   await until(() => loads === 1);
   await page.locator('#b-b3').waitFor();
   assert.ok(!(await page.evaluate(async () => (await caches.match('/')).text())).includes('<!--old-->'));

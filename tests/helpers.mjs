@@ -62,9 +62,14 @@ export async function connection() {
     if (c.state === 'broken') return r.writeHead(502).end('Bad gateway');
     if (c.state === 'slow') await new Promise(ok => setTimeout(ok, 5000));
     if (r.destroyed) return;
-    const up = request(APP + q.url, { method: q.method, headers: c.cookies({ ...q.headers, host: new URL(APP).host }) }, a => {
-      r.writeHead(a.statusCode, c.cookies({ ...a.headers, ...(c.version && a.headers['x-app-version'] && { 'x-app-version': c.version }) }));
-      a.pipe(r);
+    const newer = c.page && q.url === '/'; // the page of a newer version
+    const up = request(APP + q.url, { method: q.method, headers: c.cookies({ ...q.headers, host: new URL(APP).host, ...(newer && { 'accept-encoding': 'identity' }) }) }, a => {
+      const h = c.cookies({ ...a.headers });
+      if (c.version && h['x-app-version']) h['x-app-version'] = c.version;
+      if (newer) delete h['content-length'];
+      r.writeHead(a.statusCode, h);
+      a.pipe(r, { end: !newer });
+      if (newer) a.on('end', () => r.end(`<!--${c.page}-->`));
     }).on('error', () => r.destroy());
     r.on('close', () => up.destroy());
     q.pipe(up);

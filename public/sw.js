@@ -51,8 +51,12 @@ self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 
 // The page asks for this when the server has a newer version
 self.addEventListener('message', e => {
-  if (e.data !== 'update') return;
-  e.waitUntil(fetch('/', { cache: 'reload' }).then(keep).then(() => e.ports[0].postMessage(true), () => e.ports[0].postMessage(false)));
+  const version = e.data?.update;
+  if (!version) return;
+  e.waitUntil(fetch('/', { cache: 'reload' }).then(async page => {
+    if (!(await page.clone().text()).includes(version)) throw new Error('Not there yet');
+    await keep(page);
+  }).then(() => e.ports[0].postMessage(true), () => e.ports[0].postMessage(false)));
 });
 
 self.addEventListener('fetch', e => {

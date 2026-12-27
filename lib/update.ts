@@ -17,14 +17,15 @@ export async function newest(version: string | null) {
   if (!version || version === process.env.APP_VERSION || busy || !calm() || sessionStorage.getItem('version') === version) return;
   busy = true;
   try {
-    // the new page is kept first, so a slow connection doesn't bring the old one back
+    // the new page is kept first, so a slow connection doesn't bring the old one back. Just after a
+    // release the server may be ahead of the page: then this fails, and the next answer tries again
     const worker = navigator.serviceWorker?.controller;
     if (worker) {
       await new Promise<void>((done, fail) => {
         const { port1, port2 } = new MessageChannel();
         port1.onmessage = e => (e.data ? done() : fail(new Error('Not kept')));
         setTimeout(fail, 20000);
-        worker.postMessage('update', [port2]);
+        worker.postMessage({ update: version }, [port2]);
       });
     }
     if (!calm()) return; // the next time then
