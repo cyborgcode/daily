@@ -80,7 +80,7 @@ export async function connection() {
   c.close = () => { server.closeAllConnections(); server.close(); };
   return c;
 }
-export const launch = () => chromium.launch();
+export const launch = options => chromium.launch(options);
 export async function phone(browser, colorScheme = 'light', more = {}) {
   const { defaultBrowserType, ...device } = devices['iPhone 15'];
   const ctx = await browser.newContext({ ...device, colorScheme, timezoneId: 'Africa/Tunis', ...more });

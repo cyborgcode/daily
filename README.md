@@ -18,6 +18,7 @@ A private day planner that installs on the phone, with its own MCP server. One p
 | `lib/mcp.ts`, `lib/schemas.ts` | The MCP tools and their schemas |
 | `lib/oauth.ts`, `app/api/oauth`, `app/api/consent` | The small OAuth 2.1 server for clients: PKCE, codes that work once, refresh tokens that change |
 | `supabase/migrations` | The table, row level security, `write_docs`, `import_all`, and what a connected client may never write |
+| `lib/push.ts`, `lib/reminders.ts`, `app/api/push` | Reminders on the phone: 5 minutes before a block, and at 8 PM before a deadline. A job in the database looks every minute what is due |
 | `lib/update.ts` | Loads the page again when the server has a newer version |
 | `public/sw.js` | Opens the app offline, on a weak connection and when the server is down. Pages come from the network first |
 
@@ -27,7 +28,7 @@ The MCP route reaches the database with a key of its own, made from `DATA_KEY`. 
 
 1. **Supabase**: apply `supabase/migrations`, then let in the app's server and the MCP route. This prints the SQL:
    ```sh
-   DATA_KEY=... node scripts/keys.mjs
+   DATA_KEY=... APP_URL=https://... node scripts/keys.mjs
    ```
 2. **Vercel**: set the variables of `.env.example`. Deployment protection covers previews only.
 

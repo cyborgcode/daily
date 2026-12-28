@@ -49,6 +49,15 @@ self.addEventListener('install', e => {
 });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 
+self.addEventListener('push', e => {
+  const { title, body, tag } = e.data.json();
+  e.waitUntil(self.registration.showNotification(title, { body, tag, icon: '/icon-192.png' }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then(([open]) => (open ? open.focus() : self.clients.openWindow('/'))));
+});
+
 // The page asks for this when the server has a newer version
 self.addEventListener('message', e => {
   const version = e.data?.update;

@@ -1,7 +1,8 @@
 import{A,Z,at,byDate,clock,days,fmt,group,hm,inDays,iso,leftOf,num,pad,plural,plus,rowLine,rules,secOf,SECS,sections,short,span,sumLeft}from'../lib/rules.js';
 
-// The page. `db` is the small store in lib/db.ts; `signOut` ends the session. Runs once.
-export function start(db,signOut,backup=''){
+// The page. `db` is the small store in lib/db.ts; `signOut` ends the session; `reminders` is
+// the switch in lib/reminders.ts. Runs once.
+export function start(db,signOut,backup='',reminders){
 const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const PX=1.6,SNAP=15; // one row of studs is 15 minutes
 const COL={red:'r',yellow:'y',orange:'o',white:'w',green:'g'};
@@ -283,7 +284,7 @@ ${sections(its,x=>x.k).map(([k,xs])=>`<h3>${esc(k)}</h3><ul class="its">${xs.map
  const c=`<section aria-labelledby="l-co"><h2 id="l-co">Courses</h2>${co.length?`<p class="big">${tot?hm(tot)+' left':cr.length?'Nothing left':'No files yet'}</p>${fin?`<p class="lead">Finals ${inDays(fin)}, from ${short(i.finals)}${tot?`. That is ${hm(Math.ceil(tot/Math.max(1,fin/7)/5)*5)} a week.`:''}</p>`:''}${co.map(fold).join('')}`:'<p class="lead">No courses yet. Each one gets its own section here when its practice files arrive.</p>'}</section>`
  +(tot?`<section aria-labelledby="l-cl"><h2 id="l-cl">Clear by</h2><dl class="clr">${[[pc>=5?`Your average, ${hm(Math.round(pc/5)*5)} a day`:'',pc],['1 h a day',60],['2 h a day',120],['3 h 30 a day',210]].filter(x=>x[0]).map(([t,p])=>`<dt>${t}</dt><dd>${by(p)[0]}</dd><dd>${by(p)[1]}</dd>`).join('')}</dl>${pc<5?'<p class="sub">Your own average shows once you tick files or lower the time left.</p>':''}</section>`:'')
  +(i.copied?`<p class="end">Your backup is the ${backup?`<a href="${esc(backup)}" target="_blank" rel="noopener">Notion Today page</a>`:'Notion Today page'}, last copied ${esc(stamp(i.copied))}.</p>`:'');
- paper.firstElementChild.innerHTML=`<div>${hd}${b}${a}</div><div>${c}<p class="end"><button class="more" id="signout">Sign out</button></p></div>`;paper.scrollTop=top}
+ paper.firstElementChild.innerHTML=`<div>${hd}${b}${a}</div><div>${c}${reminders.on===null?'':`<p class="end"><button class="more" id="remind">Turn ${reminders.on?'off':'on'} notifications</button></p>`}<p class="end"><button class="more" id="signout">Sign out</button></p></div>`;paper.scrollTop=top}
 document.addEventListener('toggle',e=>{const k=e.target.dataset?.k;if(!k||!e.target.isConnected)return;e.target.open?opened.add(k):opened.delete(k);store('opened',[...opened])},true);
 
 function tickRow(id){const r=all('rows')[id];if(r)commit(fileOps(id,finish(r,!r.done,today())),r.title+(r.done?' is open again':' is finished'))}
@@ -321,6 +322,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('#list button,#ta
  if(b.dataset.tick)return tickAny(b.dataset.tick);
  if(b.dataset.more){const k=b.dataset.more;opened.has(k)?opened.delete(k):opened.add(k);store('opened',[...opened]);return drawList()}
  if(b.id==='signout')return leave();
+ if(b.id==='remind'){b.disabled=true;return void reminders.turn(!reminders.on).then(s=>{draw();if(s)toast(s)})}
  if(b.id==='addtask')return open({kind:'brick',id:null,v:{title:'',mins:30,color:'green',once:true}});
  if(b.dataset.open){const[c,id]=b.dataset.open.split('/'),x=all(c)[id];if(!x)return;
   if(c==='rows')return open({kind:'row',id});if(c==='deadlines')return open({kind:'deadline',id});
@@ -341,7 +343,7 @@ async function leave(){ // clears what this device keeps, then ends the session
 let seen=today();
 function wake(){if(seen!==today()){if(day===seen)day=today();seen=today();draw()}else{nowLine();if(tab==='list')freeLine()}}
 setInterval(wake,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){wake();flush()}});addEventListener('online',flush);
-show(tab);
+show(tab);reminders.look().then(draw,()=>{});
 {
  const old=()=>{late=true;if(!Object.keys(out).length)note()}; // a change that waits says so itself
  const slow=setTimeout(()=>{old();if(!ready)$('sum').textContent='Your blocks are taking a while to load'},10000);

@@ -2,6 +2,7 @@
 import { useEffect } from 'react';
 import { signedIn, signOut } from '../lib/client';
 import { openDb } from '../lib/db';
+import { reminders } from '../lib/reminders';
 import { watch } from '../lib/update';
 import { start } from '../page/daily.js';
 
@@ -16,7 +17,7 @@ export function Start() {
       return;
     }
     watch();
-    start(openDb(), signOut, localStorage.getItem('backup') ?? '');
+    start(openDb(), async () => { await reminders.stop().catch(() => {}); await signOut(); }, localStorage.getItem('backup') ?? '', reminders);
     if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
       void navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
     }

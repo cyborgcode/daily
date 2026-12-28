@@ -106,7 +106,7 @@ body:not([data-tab=blocks]) :is(header,#week,#scroll,#box){display:none}body[dat
 #paper details .in{padding:0 14px 12px}#paper .more{color:var(--pick);padding:0;font-size:15px}
 .clr{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px 14px;margin:4px 0 0}.clr dt,.clr dd{margin:0}.clr dt{color:var(--soft)}.clr dd{white-space:nowrap}.clr dd+dd{color:var(--soft);text-align:right}
 .big{font-size:28px;font-weight:600;line-height:1.15}
-#paper .end a{display:inline;min-height:0;text-decoration:underline}#paper .end{color:var(--soft);font-size:14px;margin-top:28px}
+#paper .end a{display:inline;min-height:0;text-decoration:underline}#paper .end{color:var(--soft);font-size:14px;margin-top:28px}#paper .end:has(#remind)+.end{margin-top:0}
 #form a{color:var(--pick);min-height:44px;display:inline-flex;align-items:center}
 @media(min-width:1000px){#paper>div{max-width:1120px;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:0 56px;align-items:start}}
 
