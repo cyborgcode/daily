@@ -369,6 +369,26 @@ test('opens on the list', async t => {
   assert.equal(await day().isVisible(), false);
 });
 
+test('the list runs to the bottom edge, and its end stays above the home bar', async t => {
+  await reset(sb);
+  const ctx = await phone(browser, 'dark');
+  t.after(() => ctx.close());
+  const page = await ctx.newPage();
+  await (await ctx.newCDPSession(page)).send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: 34 } });
+  await page.goto(APP);
+  await enter(page, undefined, null);
+  await page.getByText('left today').waitFor();
+  const height = await page.evaluate(() => innerHeight), end = async l => { const b = await l.boundingBox(); return b.y + b.height; };
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#box')).paddingBottom), '44px', 'the home bar is there');
+  assert.equal(await end(page.locator('#paper')), height);
+  await page.screenshot({ path: 'test-results/bottom-list.png' });
+  await page.locator('#paper').evaluate(e => { e.scrollTop = e.scrollHeight; });
+  assert.ok(await end(page.locator('#signout')) <= height - 34);
+  await page.screenshot({ path: 'test-results/bottom-end.png' });
+  await page.locator('#toast').evaluate(e => { e.textContent = 'Test'; e.hidden = false; });
+  assert.ok(Math.abs(await end(page.locator('#toast')) - (height - 44)) < 1);
+});
+
 test('offline: opens, keeps a change, sends it later', async t => {
   await reset(sb);
   const ctx = await phone(browser);

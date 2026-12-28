@@ -80,9 +80,9 @@ input[type=text],input[type=time],input[type=date],select{height:48px;width:100%
 #tabs [aria-current]{color:var(--ink);font-weight:600}#tabs [aria-current]::after{content:"";position:absolute;left:16px;right:16px;bottom:5px;height:4px;border-radius:2px;background:var(--pick)}
 body:not([data-tab=blocks]) :is(header,#week,#scroll,#box){display:none}body[data-tab=blocks] #list{display:none}
 #list{grid-row:2/-1;grid-column:1/-1;display:grid;grid-template-rows:minmax(0,1fr) auto}
-#paper{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:10px 16px 32px}
+#paper{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:10px 16px calc(32px + env(safe-area-inset-bottom,0px))} /* the list runs on behind the home bar */
 #paper>div{max-width:680px;margin:auto}
-#foot{position:relative;padding-bottom:env(safe-area-inset-bottom,0px)}
+#foot{position:relative}#foot #toast{bottom:calc(10px + env(safe-area-inset-bottom,0px))}
 #paper section{margin-top:26px}#paper .lead+section{margin-top:12px}#paper .lead{color:var(--soft)}
 .hd{display:flex;align-items:center;gap:8px;min-height:44px}.hd h2{flex:1}.hd button{color:var(--pick);margin-right:-12px}#paper a{color:var(--pick);min-height:44px;display:inline-flex;align-items:center;font-weight:500;text-decoration:none}#paper a:focus-visible{outline:3px solid var(--pick);outline-offset:2px;border-radius:6px}
 .its{list-style:none;margin:0;padding:0;display:grid;gap:4px}
