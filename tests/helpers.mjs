@@ -44,8 +44,9 @@ export async function get(sb, collection, id) {
   const { data } = await sb.from('docs').select('data,version').match({ collection, id }).maybeSingle().throwOnError();
   return data;
 }
-export async function enter(page, password = settings.DAILY_PASSWORD) {
+export async function enter(page, password = settings.DAILY_PASSWORD, tab = 'blocks') { // most tests are about the blocks
   await page.waitForURL('**/signin');
+  if (tab) await page.evaluate(t => sessionStorage.setItem('tab', t), tab);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
 }

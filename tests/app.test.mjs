@@ -346,6 +346,29 @@ test('the week arrows: one day from the edge, a week from elsewhere', async t =>
   }
 });
 
+test('opens on the list', async t => {
+  await reset(sb);
+  const ctx = await phone(browser);
+  t.after(() => ctx.close());
+  let page = await ctx.newPage();
+  await page.goto(APP);
+  await enter(page, undefined, null);
+  const list = () => page.locator('#list'), day = () => page.locator('#scroll');
+  await list().waitFor();
+  assert.equal(await day().isVisible(), false);
+  await page.getByRole('button', { name: 'Blocks', exact: true }).tap();
+  await day().waitFor();
+  assert.ok(await day().evaluate(e => e.scrollTop) > 0, 'the day is at the right time');
+  await page.reload(); // as an update does
+  await page.locator('#b-b1').waitFor();
+  assert.equal(await list().isVisible(), false);
+  await page.close();
+  page = await ctx.newPage();
+  await page.goto(APP);
+  await page.getByText('left today').waitFor();
+  assert.equal(await day().isVisible(), false);
+});
+
 test('offline: opens, keeps a change, sends it later', async t => {
   await reset(sb);
   const ctx = await phone(browser);
@@ -364,6 +387,7 @@ test('offline: opens, keeps a change, sends it later', async t => {
   await ctx.setOffline(true);
   page = await ctx.newPage();
   await page.goto(APP);
+  await page.getByRole('button', { name: 'Blocks', exact: true }).tap();
   await page.locator('#b-b3').waitFor();
   await until(async () => /out of date/.test(await page.locator('#msg').textContent()));
   await page.locator('#b-b3').tap();

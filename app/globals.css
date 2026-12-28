@@ -78,7 +78,7 @@ input[type=text],input[type=time],input[type=date],select{height:48px;width:100%
 #tabs{display:flex;gap:4px;padding:calc(20px + env(safe-area-inset-top,0px)) 12px 0} /* iPhones blur what is close to the top */
 #tabs button{flex:0 1 auto;padding:0 16px;color:var(--soft);position:relative}
 #tabs [aria-current]{color:var(--ink);font-weight:600}#tabs [aria-current]::after{content:"";position:absolute;left:16px;right:16px;bottom:5px;height:4px;border-radius:2px;background:var(--pick)}
-body[data-tab=list] :is(header,#week,#scroll,#box){display:none}body:not([data-tab=list]) #list{display:none}
+body:not([data-tab=blocks]) :is(header,#week,#scroll,#box){display:none}body[data-tab=blocks] #list{display:none}
 #list{grid-row:2/-1;grid-column:1/-1;display:grid;grid-template-rows:minmax(0,1fr) auto}
 #paper{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:10px 16px 32px}
 #paper>div{max-width:680px;margin:auto}

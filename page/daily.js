@@ -12,7 +12,8 @@ const mins=t=>{const[h,m]=t.split(':').map(Number);return h*60+m},hhmm=m=>pad(Ma
 let left=false; // signed out: nothing may be written back here
 const store=(k,v)=>{if(left&&v!==undefined)return;try{if(v===undefined)return JSON.parse(localStorage.getItem(k));localStorage.setItem(k,JSON.stringify(v))}catch{return null}};
 
-let day=today(),aim=null,cutting=false,drag=null,press=null,late=false,dirty=false,moved=0,tab=store('tab')==='list'?'list':'blocks',sheet=null,busy=false,ready=false;
+// the list when the app opens, the same tab when the page only loads again
+let day=today(),aim=null,cutting=false,drag=null,press=null,late=false,dirty=false,moved=0,tab=sessionStorage.getItem('tab')==='blocks'?'blocks':'list',sheet=null,busy=false,ready=false;
 const base={bricks:{},placed:{},fixed:{},courses:{},rows:{},deadlines:{},today:{},...store('base')},out=store('out')||{},undo=[];
 ready=Object.keys(base.bricks).length>0;
 
@@ -327,7 +328,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('#list button,#ta
 let spot=null,side=0;
 function show(t){ // switch tabs; the day keeps its place, and the notes at the bottom follow
  if(document.body.dataset.tab==='blocks'){spot=$('scroll').scrollTop;side=$('tray').scrollLeft}
- tab=t;store('tab',t);aim=null;cutting=false;document.body.dataset.tab=t;const L=t==='list';
+ tab=t;sessionStorage.setItem('tab',t);aim=null;cutting=false;document.body.dataset.tab=t;const L=t==='list';
  for(const b of $('tabs').children)b.dataset.tab===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
  $('toast').hidden=true;if(L)$('foot').append($('toast'),$('msg'));else{$('box').prepend($('toast'));$('tray').before($('msg'))}
  draw();if(!L){if(spot===null)look();else $('scroll').scrollTop=spot;$('tray').scrollLeft=side}}
