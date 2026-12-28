@@ -64,7 +64,7 @@ header p{color:var(--soft);font-size:15px}
 #tray p{color:var(--soft);padding:14px 0}
 #toast{position:absolute;left:12px;right:12px;bottom:calc(100% + 10px);margin:auto;max-width:440px;background:var(--toast);color:#e9e8e3;border-radius:12px;padding:2px 16px;display:flex;align-items:center;gap:8px;min-height:48px;box-shadow:0 4px 14px #0004;z-index:8}
 #said{position:fixed;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)} /* what changed, for screen readers */
-#msg{padding:0 16px 6px;color:var(--soft);font-size:14px}#msg:empty{display:none}
+#msg{width:12px;height:12px;margin:auto 12px auto auto;border-radius:50%;background:light-dark(#d92d20,#ff453a);font-size:0;overflow:hidden}#msg:empty{display:none}
 dialog{border:0;border-radius:18px;background:var(--bg);color:var(--ink);padding:20px;width:min(420px,calc(100vw - 24px));max-height:calc(100% - 24px);box-shadow:0 14px 40px #0006}dialog::backdrop{background:#14171999}
 form{display:grid;gap:14px}form h2{outline:0;font-size:22px;overflow-wrap:anywhere}label,.f{display:grid;gap:4px;font-size:15px;color:var(--soft)}
 input[type=text],input[type=time],input[type=date],select{height:48px;width:100%;border:2px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);color:var(--ink);-webkit-appearance:none;appearance:none}
@@ -82,7 +82,7 @@ body:not([data-tab=blocks]) :is(header,#week,#scroll,#box){display:none}body[dat
 #list{grid-row:2/-1;grid-column:1/-1;display:grid;grid-template-rows:minmax(0,1fr) auto}
 #paper{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:10px 16px 32px}
 #paper>div{max-width:680px;margin:auto}
-#foot{position:relative;padding-bottom:env(safe-area-inset-bottom,0px)}#foot #msg{padding:8px 16px}
+#foot{position:relative;padding-bottom:env(safe-area-inset-bottom,0px)}
 #paper section{margin-top:26px}#paper .lead+section{margin-top:12px}#paper .lead{color:var(--soft)}
 .hd{display:flex;align-items:center;gap:8px;min-height:44px}.hd h2{flex:1}.hd button{color:var(--pick);margin-right:-12px}#paper a{color:var(--pick);min-height:44px;display:inline-flex;align-items:center;font-weight:500;text-decoration:none}#paper a:focus-visible{outline:3px solid var(--pick);outline-offset:2px;border-radius:6px}
 .its{list-style:none;margin:0;padding:0;display:grid;gap:4px}

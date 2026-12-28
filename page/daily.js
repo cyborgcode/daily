@@ -48,7 +48,8 @@ async function flush(){
    if(out[p]===v)delete out[p];store('out',out);store('base',base);note()}
   catch{note('Not saved yet. Your changes are kept here and will be sent again.');setTimeout(()=>{busy=false;flush()},8000);return}}
  busy=false}
-function note(s=''){$('msg').textContent=s||(late?'This may be out of date until the connection is back.':'')}
+function note(s=''){ // shown as a red dot next to the tabs, the words are for screen readers
+ $('msg').textContent=s||(late?'This may be out of date until the connection is back.':'')}
 let tt;function toast(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,5000)}
 
 /* ---------- actions ---------- */
@@ -332,7 +333,7 @@ function show(t){ // switch tabs; the day keeps its place, and the notes at the 
  if(document.body.dataset.tab==='blocks'){spot=$('scroll').scrollTop;side=$('tray').scrollLeft}
  tab=t;sessionStorage.setItem('tab',t);aim=null;cutting=false;document.body.dataset.tab=t;const L=t==='list';
  for(const b of $('tabs').children)b.dataset.tab===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
- $('toast').hidden=true;if(L)$('foot').append($('toast'),$('msg'));else{$('box').prepend($('toast'));$('tray').before($('msg'))}
+ $('toast').hidden=true;if(L)$('foot').append($('toast'));else $('box').prepend($('toast'))
  draw();if(!L){if(spot===null)look();else $('scroll').scrollTop=spot;$('tray').scrollLeft=side}}
 
 async function leave(){ // clears what this device keeps, then ends the session

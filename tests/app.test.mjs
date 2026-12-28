@@ -390,6 +390,19 @@ test('offline: opens, keeps a change, sends it later', async t => {
   await page.getByRole('button', { name: 'Blocks', exact: true }).tap();
   await page.locator('#b-b3').waitFor();
   await until(async () => /out of date/.test(await page.locator('#msg').textContent()));
+  const dot = async () => { // a dot at the right of the tabs, on both of them
+    const b = await page.locator('#msg').boundingBox(), tabs = await page.locator('#tabs').boundingBox(), button = await page.getByRole('button', { name: 'Blocks', exact: true }).boundingBox();
+    assert.deepEqual([b.width, b.height], [12, 12]);
+    assert.ok(b.x > tabs.x + tabs.width - 40 && b.x + 12 < tabs.x + tabs.width);
+    assert.ok(Math.abs(b.y + 6 - button.y - button.height / 2) <= 1);
+  };
+  await dot();
+  await page.screenshot({ path: 'test-results/offline-blocks.png' });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.getByRole('button', { name: 'Today list' }).tap();
+  await dot();
+  await page.screenshot({ path: 'test-results/offline-list.png' });
+  await page.getByRole('button', { name: 'Blocks', exact: true }).tap();
   await page.locator('#b-b3').tap();
   await page.getByRole('button', { name: 'Next gap' }).tap();
   await page.locator('#lane .brick', { hasText: 'Call the bank' }).waitFor();
@@ -405,6 +418,7 @@ test('offline: opens, keeps a change, sends it later', async t => {
   await ctx.setOffline(false);
   await until(async () => (await count()) === 3, 20000);
   await until(async () => (await page.locator('#msg').textContent()) === '', 20000);
+  assert.equal(await page.locator('#msg').isVisible(), false);
 });
 
 test('a weak, broken or lost connection', async t => {
